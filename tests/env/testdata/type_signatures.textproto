@@ -1254,6 +1254,600 @@ sections {
       }
     }
   }
+
+  tests {
+    name: "unqualified_message_type_with_container"
+    description: "Unqualified message type names in declarations are not resolved using the container and are rejected as undefined types."
+    env_yaml:
+      "container: cel.expr.conformance.proto3\n"
+      "variables:\n"
+      "  - name: x\n"
+      "    type: TestAllTypes\n"
+    output {
+      errors: "undefined type name"
+    }
+  }
+}
+
+sections {
+  name: "opaque"
+  description: "Opaque (abstract) types with and without type parameters."
+
+  tests {
+    name: "opaque"
+    description: "Custom opaque types with zero, one, and multiple nested type parameters."
+    env_yaml:
+      "types:\n"
+      "  - name: my.pkg.OpaqueToken\n"
+      "    kind: opaque\n"
+      "  - name: my.pkg.Box\n"
+      "    kind: opaque\n"
+      "    params: [\"~T\"]\n"
+      "  - name: my.pkg.Pair\n"
+      "    kind: opaque\n"
+      "    params: [\"~A\", \"~B\"]\n"
+      "variables:\n"
+      "  - name: basic\n"
+      "    type: my.pkg.OpaqueToken\n"
+      "  - name: one_param\n"
+      "    type: \"my.pkg.Box<int>\"\n"
+      "  - name: two_params\n"
+      "    type: \"my.pkg.Pair<string, list<int>>\"\n"
+    output {
+      exported_env_yaml:
+        "types:\n"
+        "  - name: my.pkg.Box\n"
+        "    kind: opaque\n"
+        "    params: [\"~T\"]\n"
+        "  - name: my.pkg.OpaqueToken\n"
+        "    kind: opaque\n"
+        "  - name: my.pkg.Pair\n"
+        "    kind: opaque\n"
+        "    params: [\"~A\", \"~B\"]\n"
+        "variables:\n"
+        "  - name: basic\n"
+        "    type: my.pkg.OpaqueToken\n"
+        "  - name: one_param\n"
+        "    type: \"my.pkg.Box<int>\"\n"
+        "  - name: two_params\n"
+        "    type: \"my.pkg.Pair<string,list<int>>\"\n"
+    }
+    expr_tests {
+      name: "basic"
+      expr: "basic"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.OpaqueToken"
+        }
+      }
+    }
+    expr_tests {
+      name: "one_param"
+      expr: "one_param"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Box"
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "two_params"
+      expr: "two_params"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Pair"
+          parameter_types {
+            primitive: STRING
+          }
+          parameter_types {
+            list_type {
+              elem_type {
+                primitive: INT64
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "optional_type"
+    description: "Standard parameterized opaque type optional_type with primitive, dyn, collection, message, and nested optional parameters."
+    env_yaml:
+      "extensions:\n"
+      "  - name: optional\n"
+      "    version: latest\n"
+      "variables:\n"
+      "  - name: opt_dyn\n"
+      "    type: \"optional_type<dyn>\"\n"
+      "  - name: opt_int\n"
+      "    type: \"optional_type<int>\"\n"
+      "  - name: opt_list\n"
+      "    type: \"optional_type<list<string>>\"\n"
+      "  - name: opt_msg\n"
+      "    type: \"optional_type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+      "  - name: opt_nested\n"
+      "    type: \"optional_type<optional_type<int>>\"\n"
+    output {
+      exported_env_yaml:
+        "extensions:\n"
+        "  - name: optional\n"
+        "    version: latest\n"
+        "variables:\n"
+        "  - name: opt_dyn\n"
+        "    type: \"optional_type<dyn>\"\n"
+        "  - name: opt_int\n"
+        "    type: \"optional_type<int>\"\n"
+        "  - name: opt_list\n"
+        "    type: \"optional_type<list<string>>\"\n"
+        "  - name: opt_msg\n"
+        "    type: \"optional_type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+        "  - name: opt_nested\n"
+        "    type: \"optional_type<optional_type<int>>\"\n"
+    }
+    expr_tests {
+      name: "opt_dyn_type"
+      expr: "opt_dyn"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            dyn {}
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_dyn_or_value"
+      expr: "opt_dyn.orValue('fallback')"
+      input {
+        key: "opt_dyn"
+        value {
+          expr: "optional.of(42)"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_type"
+      expr: "opt_int"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_present"
+      expr: "opt_int.orValue(0)"
+      input {
+        key: "opt_int"
+        value {
+          expr: "optional.of(42)"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_none"
+      expr: "opt_int.orValue(0)"
+      input {
+        key: "opt_int"
+        value {
+          expr: "optional.none()"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 0
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_list_type"
+      expr: "opt_list"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            list_type {
+              elem_type {
+                primitive: STRING
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_list_eval"
+      expr: "opt_list.orValue(['default'])[0]"
+      input {
+        key: "opt_list"
+        value {
+          expr: "optional.of(['hello'])"
+        }
+      }
+      deduced_type {
+        primitive: STRING
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_type"
+      expr: "opt_msg"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            message_type: "cel.expr.conformance.proto3.TestAllTypes"
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_select_present"
+      expr: "opt_msg.?single_int64.orValue(-1)"
+      input {
+        key: "opt_msg"
+        value {
+          expr: "optional.of(cel.expr.conformance.proto3.TestAllTypes{single_int64: 42})"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_select_none"
+      expr: "opt_msg.?single_int64.orValue(-1)"
+      input {
+        key: "opt_msg"
+        value {
+          expr: "optional.none()"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: -1
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_nested_type"
+      expr: "opt_nested"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            abstract_type {
+              name: "optional_type"
+              parameter_types {
+                primitive: INT64
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_nested_eval"
+      expr: "opt_nested.orValue(optional.of(0)).orValue(-1)"
+      input {
+        key: "opt_nested"
+        value {
+          expr: "optional.of(optional.of(7))"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 7
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "optional_type_missing_param"
+    description: "Bare optional_type without a type parameter is rejected."
+    env_yaml:
+      "extensions:\n"
+      "  - name: optional\n"
+      "    version: latest\n"
+      "variables:\n"
+      "  - name: x\n"
+      "    type: optional_type\n"
+    output {
+      errors: "optional_type expects 1 parameter"
+    }
+  }
+
+  tests {
+    name: "optional_type_empty_params"
+    description: "optional_type with empty type parameter list is rejected."
+    env_yaml:
+      "extensions:\n"
+      "  - name: optional\n"
+      "    version: latest\n"
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"optional_type<>\"\n"
+    output {
+      errors: "empty type parameter list"
+    }
+  }
+
+  tests {
+    name: "optional_type_too_many_params"
+    description: "optional_type with more than one type parameter is rejected."
+    env_yaml:
+      "extensions:\n"
+      "  - name: optional\n"
+      "    version: latest\n"
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"optional_type<int, string>\"\n"
+    output {
+      errors: "optional_type expects 1 parameter"
+    }
+  }
+}
+
+sections {
+  name: "type_params"
+  description: "Type parameters (~T), including multi-letter and inside generic types."
+
+  tests {
+    name: "type_params"
+    description: "Bare type parameter signatures (uppercase, lowercase, and multi-letter) in function overloads."
+    env_yaml:
+      "functions:\n"
+      "  - name: id_lower\n"
+      "    overloads:\n"
+      "      - id: id_lower_t\n"
+      "        signature: \"id_lower(~t)\"\n"
+      "        return: \"~t\"\n"
+      "  - name: id_multi\n"
+      "    overloads:\n"
+      "      - id: id_multi_elem\n"
+      "        signature: \"id_multi(~elem)\"\n"
+      "        return: \"~elem\"\n"
+      "  - name: id_upper\n"
+      "    overloads:\n"
+      "      - id: id_upper_t\n"
+      "        signature: \"id_upper(~T)\"\n"
+      "        return: \"~T\"\n"
+    output {
+      exported_env_yaml:
+        "functions:\n"
+        "  - name: id_lower\n"
+        "    overloads:\n"
+        "      - id: id_lower_t\n"
+        "        signature: \"id_lower(~t)\"\n"
+        "        return: \"~t\"\n"
+        "  - name: id_multi\n"
+        "    overloads:\n"
+        "      - id: id_multi_elem\n"
+        "        signature: \"id_multi(~elem)\"\n"
+        "        return: \"~elem\"\n"
+        "  - name: id_upper\n"
+        "    overloads:\n"
+        "      - id: id_upper_t\n"
+        "        signature: \"id_upper(~T)\"\n"
+        "        return: \"~T\"\n"
+    }
+    expr_tests {
+      name: "id_lower"
+      expr: "id_lower(true)"
+      deduced_type {
+        primitive: BOOL
+      }
+    }
+    expr_tests {
+      name: "id_multi"
+      expr: "id_multi('hello')"
+      deduced_type {
+        primitive: STRING
+      }
+    }
+    expr_tests {
+      name: "id_upper_int"
+      expr: "id_upper(42)"
+      deduced_type {
+        primitive: INT64
+      }
+    }
+    expr_tests {
+      name: "id_upper_string"
+      expr: "id_upper('hello')"
+      deduced_type {
+        primitive: STRING
+      }
+    }
+  }
+
+  tests {
+    name: "type_params_in_generic_types"
+    description: "Type parameters inside list, map, and opaque types in function overloads."
+    env_yaml:
+      "types:\n"
+      "  - name: my.pkg.Box\n"
+      "    kind: opaque\n"
+      "    params: [\"~T\"]\n"
+      "variables:\n"
+      "  - name: box_int\n"
+      "    type: \"my.pkg.Box<int>\"\n"
+      "  - name: box_str\n"
+      "    type: \"my.pkg.Box<string>\"\n"
+      "functions:\n"
+      "  - name: first\n"
+      "    overloads:\n"
+      "      - id: first_list\n"
+      "        signature: \"first(list<~T>)\"\n"
+      "        return: \"~T\"\n"
+      "  - name: put\n"
+      "    overloads:\n"
+      "      - id: put_map\n"
+      "        signature: \"put(map<~K, ~V>, ~K, ~V)\"\n"
+      "        return: \"map<~K, ~V>\"\n"
+      "  - name: unwrap\n"
+      "    overloads:\n"
+      "      - id: unwrap_box\n"
+      "        signature: \"unwrap(my.pkg.Box<~T>)\"\n"
+      "        return: \"~T\"\n"
+      "  - name: wrap\n"
+      "    overloads:\n"
+      "      - id: wrap_box\n"
+      "        signature: \"wrap(~T)\"\n"
+      "        return: \"my.pkg.Box<~T>\"\n"
+      "  - name: wrap_list\n"
+      "    overloads:\n"
+      "      - id: wrap_list_elem\n"
+      "        signature: \"wrap_list(~T)\"\n"
+      "        return: \"list<~T>\"\n"
+    output {
+      exported_env_yaml:
+        "types:\n"
+        "  - name: my.pkg.Box\n"
+        "    kind: opaque\n"
+        "    params: [\"~T\"]\n"
+        "variables:\n"
+        "  - name: box_int\n"
+        "    type: \"my.pkg.Box<int>\"\n"
+        "  - name: box_str\n"
+        "    type: \"my.pkg.Box<string>\"\n"
+        "functions:\n"
+        "  - name: first\n"
+        "    overloads:\n"
+        "      - id: first_list\n"
+        "        signature: \"first(list<~T>)\"\n"
+        "        return: \"~T\"\n"
+        "  - name: put\n"
+        "    overloads:\n"
+        "      - id: put_map\n"
+        "        signature: \"put(map<~K,~V>,~K,~V)\"\n"
+        "        return: \"map<~K,~V>\"\n"
+        "  - name: unwrap\n"
+        "    overloads:\n"
+        "      - id: unwrap_box\n"
+        "        signature: \"unwrap(my.pkg.Box<~T>)\"\n"
+        "        return: \"~T\"\n"
+        "  - name: wrap\n"
+        "    overloads:\n"
+        "      - id: wrap_box\n"
+        "        signature: \"wrap(~T)\"\n"
+        "        return: \"my.pkg.Box<~T>\"\n"
+        "  - name: wrap_list\n"
+        "    overloads:\n"
+        "      - id: wrap_list_elem\n"
+        "        signature: \"wrap_list(~T)\"\n"
+        "        return: \"list<~T>\"\n"
+    }
+    expr_tests {
+      name: "first_int"
+      expr: "first([1, 2])"
+      deduced_type {
+        primitive: INT64
+      }
+    }
+    expr_tests {
+      name: "first_string"
+      expr: "first(['a', 'b'])"
+      deduced_type {
+        primitive: STRING
+      }
+    }
+    expr_tests {
+      name: "put_map"
+      expr: "put({'a': 1}, 'b', 2)"
+      deduced_type {
+        map_type {
+          key_type {
+            primitive: STRING
+          }
+          value_type {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "unwrap_int"
+      expr: "unwrap(box_int)"
+      deduced_type {
+        primitive: INT64
+      }
+    }
+    expr_tests {
+      name: "unwrap_string"
+      expr: "unwrap(box_str)"
+      deduced_type {
+        primitive: STRING
+      }
+    }
+    expr_tests {
+      name: "wrap_int"
+      expr: "wrap(42)"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Box"
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "wrap_list_string"
+      expr: "wrap_list('a')"
+      deduced_type {
+        list_type {
+          elem_type {
+            primitive: STRING
+          }
+        }
+      }
+    }
+  }
 }
 
 sections {
