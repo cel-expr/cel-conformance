@@ -1257,6 +1257,1138 @@ sections {
 }
 
 sections {
+  name: "opaque"
+  description: "Opaque (abstract) types with and without type parameters."
+
+  tests {
+    name: "opaque"
+    description: "Custom opaque types with zero, one, and multiple nested type parameters."
+    env_yaml:
+      "variables:\n"
+      "  - name: basic\n"
+      "    type: my.pkg.OpaqueToken\n"
+      "  - name: one_param\n"
+      "    type: \"my.pkg.Box<int>\"\n"
+      "  - name: two_params\n"
+      "    type: \"my.pkg.Pair<string, list<int>>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: basic\n"
+        "    type: my.pkg.OpaqueToken\n"
+        "  - name: one_param\n"
+        "    type: \"my.pkg.Box<int>\"\n"
+        "  - name: two_params\n"
+        "    type: \"my.pkg.Pair<string,list<int>>\"\n"
+    }
+    expr_tests {
+      name: "basic"
+      expr: "basic"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.OpaqueToken"
+        }
+      }
+    }
+    expr_tests {
+      name: "one_param"
+      expr: "one_param"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Box"
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "two_params"
+      expr: "two_params"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Pair"
+          parameter_types {
+            primitive: STRING
+          }
+          parameter_types {
+            list_type {
+              elem_type {
+                primitive: INT64
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "optional_type"
+    description: "Standard parameterized opaque type optional_type with primitive, dyn, collection, message, and nested optional parameters."
+    env_yaml:
+      "extensions:\n"
+      "  - name: optional\n"
+      "    version: latest\n"
+      "variables:\n"
+      "  - name: opt_dyn\n"
+      "    type: \"optional_type<dyn>\"\n"
+      "  - name: opt_int\n"
+      "    type: \"optional_type<int>\"\n"
+      "  - name: opt_list\n"
+      "    type: \"optional_type<list<string>>\"\n"
+      "  - name: opt_msg\n"
+      "    type: \"optional_type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+      "  - name: opt_nested\n"
+      "    type: \"optional_type<optional_type<int>>\"\n"
+    output {
+      exported_env_yaml:
+        "extensions:\n"
+        "  - name: optional\n"
+        "    version: latest\n"
+        "variables:\n"
+        "  - name: opt_dyn\n"
+        "    type: \"optional_type<dyn>\"\n"
+        "  - name: opt_int\n"
+        "    type: \"optional_type<int>\"\n"
+        "  - name: opt_list\n"
+        "    type: \"optional_type<list<string>>\"\n"
+        "  - name: opt_msg\n"
+        "    type: \"optional_type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+        "  - name: opt_nested\n"
+        "    type: \"optional_type<optional_type<int>>\"\n"
+    }
+    expr_tests {
+      name: "opt_dyn_type"
+      expr: "opt_dyn"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            dyn {}
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_dyn_or_value"
+      expr: "opt_dyn.orValue('fallback')"
+      input {
+        key: "opt_dyn"
+        value {
+          expr: "optional.of(42)"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_type"
+      expr: "opt_int"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_present"
+      expr: "opt_int.orValue(0)"
+      input {
+        key: "opt_int"
+        value {
+          expr: "optional.of(42)"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_int_none"
+      expr: "opt_int.orValue(0)"
+      input {
+        key: "opt_int"
+        value {
+          expr: "optional.none()"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 0
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_list_type"
+      expr: "opt_list"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            list_type {
+              elem_type {
+                primitive: STRING
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_list_eval"
+      expr: "opt_list.orValue(['default'])[0]"
+      input {
+        key: "opt_list"
+        value {
+          expr: "optional.of(['hello'])"
+        }
+      }
+      deduced_type {
+        primitive: STRING
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_type"
+      expr: "opt_msg"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            message_type: "cel.expr.conformance.proto3.TestAllTypes"
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_select_present"
+      expr: "opt_msg.?single_int64.orValue(-1)"
+      input {
+        key: "opt_msg"
+        value {
+          expr: "optional.of(cel.expr.conformance.proto3.TestAllTypes{single_int64: 42})"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_msg_select_none"
+      expr: "opt_msg.?single_int64.orValue(-1)"
+      input {
+        key: "opt_msg"
+        value {
+          expr: "optional.none()"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: -1
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_nested_type"
+      expr: "opt_nested"
+      deduced_type {
+        abstract_type {
+          name: "optional_type"
+          parameter_types {
+            abstract_type {
+              name: "optional_type"
+              parameter_types {
+                primitive: INT64
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "opt_nested_eval"
+      expr: "opt_nested.orValue(optional.of(0)).orValue(-1)"
+      input {
+        key: "opt_nested"
+        value {
+          expr: "optional.of(optional.of(7))"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 7
+        }
+      }
+    }
+  }
+}
+
+sections {
+  name: "type_params"
+  description: "Type parameters (~T), including multi-letter, escaped dot, and inside generic types."
+
+  tests {
+    name: "type_params"
+    description: "Type parameter signatures standalone and inside opaque, list, and map types."
+    env_yaml:
+      "variables:\n"
+      "  - name: in_list\n"
+      "    type: \"list<~T>\"\n"
+      "  - name: in_map\n"
+      "    type: \"map<~K, ~V>\"\n"
+      "  - name: in_opaque\n"
+      "    type: \"my.pkg.Box<~T>\"\n"
+      "  - name: lower\n"
+      "    type: \"~t\"\n"
+      "  - name: multi\n"
+      "    type: \"~elem\"\n"
+      "  - name: upper\n"
+      "    type: \"~T\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: in_list\n"
+        "    type: \"list<~T>\"\n"
+        "  - name: in_map\n"
+        "    type: \"map<~K,~V>\"\n"
+        "  - name: in_opaque\n"
+        "    type: \"my.pkg.Box<~T>\"\n"
+        "  - name: lower\n"
+        "    type: \"~t\"\n"
+        "  - name: multi\n"
+        "    type: \"~elem\"\n"
+        "  - name: upper\n"
+        "    type: \"~T\"\n"
+    }
+    expr_tests {
+      name: "in_list"
+      expr: "in_list"
+      deduced_type {
+        list_type {
+          elem_type {
+            dyn {}
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "in_map"
+      expr: "in_map"
+      deduced_type {
+        map_type {
+          key_type {
+            dyn {}
+          }
+          value_type {
+            dyn {}
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "in_opaque"
+      expr: "in_opaque"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Box"
+          parameter_types {
+            dyn {}
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "lower"
+      expr: "lower"
+      deduced_type {
+        dyn {}
+      }
+    }
+    expr_tests {
+      name: "multi"
+      expr: "multi"
+      deduced_type {
+        dyn {}
+      }
+    }
+    expr_tests {
+      name: "upper"
+      expr: "upper"
+      deduced_type {
+        dyn {}
+      }
+    }
+  }
+
+  tests {
+    name: "type_params_in_functions"
+    description: "Type parameters in function overload signatures unify across opaque and generic arguments."
+    env_yaml:
+      "variables:\n"
+      "  - name: box_int\n"
+      "    type: \"my.pkg.Box<int>\"\n"
+      "  - name: box_str\n"
+      "    type: \"my.pkg.Box<string>\"\n"
+      "functions:\n"
+      "  - name: unwrap\n"
+      "    overloads:\n"
+      "      - id: unwrap_box\n"
+      "        signature: \"unwrap(my.pkg.Box<~T>)\"\n"
+      "        return: \"~T\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: box_int\n"
+        "    type: \"my.pkg.Box<int>\"\n"
+        "  - name: box_str\n"
+        "    type: \"my.pkg.Box<string>\"\n"
+        "functions:\n"
+        "  - name: unwrap\n"
+        "    overloads:\n"
+        "      - id: unwrap_box\n"
+        "        signature: \"unwrap(my.pkg.Box<~T>)\"\n"
+        "        return: \"~T\"\n"
+    }
+    expr_tests {
+      name: "unwrap_int"
+      expr: "unwrap(box_int)"
+      deduced_type {
+        primitive: INT64
+      }
+    }
+    expr_tests {
+      name: "unwrap_string"
+      expr: "unwrap(box_str)"
+      deduced_type {
+        primitive: STRING
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_dot"
+    description: "Type parameter containing an escaped dot round-trips in env YAML."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: '~T\\.U'\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: '~T\\.U'\n"
+    }
+  }
+}
+
+sections {
+  name: "wrappers"
+  description: "Canonical wrapper types and protobuf well-known wrapper aliases."
+
+  tests {
+    name: "wrappers"
+    description: "Canonical wrapper type signatures for all primitive types."
+    env_yaml:
+      "variables:\n"
+      "  - name: w_bool\n"
+      "    type: bool_wrapper\n"
+      "  - name: w_bytes\n"
+      "    type: bytes_wrapper\n"
+      "  - name: w_double\n"
+      "    type: double_wrapper\n"
+      "  - name: w_int\n"
+      "    type: int_wrapper\n"
+      "  - name: w_string\n"
+      "    type: string_wrapper\n"
+      "  - name: w_uint\n"
+      "    type: uint_wrapper\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: w_bool\n"
+        "    type: bool_wrapper\n"
+        "  - name: w_bytes\n"
+        "    type: bytes_wrapper\n"
+        "  - name: w_double\n"
+        "    type: double_wrapper\n"
+        "  - name: w_int\n"
+        "    type: int_wrapper\n"
+        "  - name: w_string\n"
+        "    type: string_wrapper\n"
+        "  - name: w_uint\n"
+        "    type: uint_wrapper\n"
+    }
+    expr_tests {
+      name: "bool_wrapper"
+      expr: "w_bool"
+      input {
+        key: "w_bool"
+        value {
+          expr: "true"
+        }
+      }
+      deduced_type {
+        wrapper: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "bool_wrapper_null"
+      expr: "w_bool"
+      input {
+        key: "w_bool"
+        value {
+          expr: "null"
+        }
+      }
+      deduced_type {
+        wrapper: BOOL
+      }
+      output {
+        result_value {
+          null_value: NULL_VALUE
+        }
+      }
+    }
+    expr_tests {
+      name: "int_wrapper"
+      expr: "w_int"
+      input {
+        key: "w_int"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        wrapper: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "uint_wrapper"
+      expr: "w_uint"
+      input {
+        key: "w_uint"
+        value {
+          expr: "42u"
+        }
+      }
+      deduced_type {
+        wrapper: UINT64
+      }
+      output {
+        result_value {
+          uint64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "double_wrapper"
+      expr: "w_double"
+      input {
+        key: "w_double"
+        value {
+          expr: "3.14"
+        }
+      }
+      deduced_type {
+        wrapper: DOUBLE
+      }
+      output {
+        result_value {
+          double_value: 3.14
+        }
+      }
+    }
+    expr_tests {
+      name: "string_wrapper"
+      expr: "w_string"
+      input {
+        key: "w_string"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        wrapper: STRING
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "bytes_wrapper"
+      expr: "w_bytes"
+      input {
+        key: "w_bytes"
+        value {
+          expr: "b'abc'"
+        }
+      }
+      deduced_type {
+        wrapper: BYTES
+      }
+      output {
+        result_value {
+          bytes_value: "abc"
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "wrapper_aliases"
+    description: "Protobuf well-known wrapper aliases normalize to canonical wrapper types."
+    env_yaml:
+      "variables:\n"
+      "  - name: bool_val\n"
+      "    type: google.protobuf.BoolValue\n"
+      "  - name: bytes_val\n"
+      "    type: google.protobuf.BytesValue\n"
+      "  - name: double_val\n"
+      "    type: google.protobuf.DoubleValue\n"
+      "  - name: float_val\n"
+      "    type: google.protobuf.FloatValue\n"
+      "  - name: int32_val\n"
+      "    type: google.protobuf.Int32Value\n"
+      "  - name: int64_val\n"
+      "    type: google.protobuf.Int64Value\n"
+      "  - name: string_val\n"
+      "    type: google.protobuf.StringValue\n"
+      "  - name: uint32_val\n"
+      "    type: google.protobuf.UInt32Value\n"
+      "  - name: uint64_val\n"
+      "    type: google.protobuf.UInt64Value\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: bool_val\n"
+        "    type: bool_wrapper\n"
+        "  - name: bytes_val\n"
+        "    type: bytes_wrapper\n"
+        "  - name: double_val\n"
+        "    type: double_wrapper\n"
+        "  - name: float_val\n"
+        "    type: double_wrapper\n"
+        "  - name: int32_val\n"
+        "    type: int_wrapper\n"
+        "  - name: int64_val\n"
+        "    type: int_wrapper\n"
+        "  - name: string_val\n"
+        "    type: string_wrapper\n"
+        "  - name: uint32_val\n"
+        "    type: uint_wrapper\n"
+        "  - name: uint64_val\n"
+        "    type: uint_wrapper\n"
+    }
+    expr_tests {
+      name: "bool_value"
+      expr: "bool_val"
+      deduced_type {
+        wrapper: BOOL
+      }
+    }
+    expr_tests {
+      name: "int64_value"
+      expr: "int64_val"
+      deduced_type {
+        wrapper: INT64
+      }
+    }
+    expr_tests {
+      name: "int32_value"
+      expr: "int32_val"
+      deduced_type {
+        wrapper: INT64
+      }
+    }
+    expr_tests {
+      name: "uint64_value"
+      expr: "uint64_val"
+      deduced_type {
+        wrapper: UINT64
+      }
+    }
+    expr_tests {
+      name: "uint32_value"
+      expr: "uint32_val"
+      deduced_type {
+        wrapper: UINT64
+      }
+    }
+    expr_tests {
+      name: "double_value"
+      expr: "double_val"
+      deduced_type {
+        wrapper: DOUBLE
+      }
+    }
+    expr_tests {
+      name: "float_value"
+      expr: "float_val"
+      deduced_type {
+        wrapper: DOUBLE
+      }
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "string_val"
+      deduced_type {
+        wrapper: STRING
+      }
+    }
+    expr_tests {
+      name: "bytes_value"
+      expr: "bytes_val"
+      deduced_type {
+        wrapper: BYTES
+      }
+    }
+  }
+}
+
+sections {
+  name: "dyn"
+  description: "Dynamic type (dyn) and google.protobuf.Value alias."
+
+  tests {
+    name: "dyn"
+    description: "Canonical dyn type signature accepts arbitrary dynamic values."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: dyn\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: dyn\n"
+    }
+    expr_tests {
+      name: "int_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "list_index"
+      expr: "x[0]"
+      input {
+        key: "x"
+        value {
+          expr: "[1, 2]"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 1
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "dyn_alias"
+    description: "Alias google.protobuf.Value normalizes to dyn."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: google.protobuf.Value\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: dyn\n"
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "null_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "null"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          null_value: NULL_VALUE
+        }
+      }
+    }
+  }
+}
+
+sections {
+  name: "any"
+  description: "Well-known any type and google.protobuf.Any alias."
+
+  tests {
+    name: "any"
+    description: "Canonical any type signature."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: any\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: any\n"
+    }
+    expr_tests {
+      name: "message_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "cel.expr.conformance.proto3.TestAllTypes{single_int64: 42}"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          object_value {
+            [type.googleapis.com/cel.expr.conformance.proto3.TestAllTypes] {
+              single_int64: 42
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "primitive_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "any_alias"
+    description: "Alias google.protobuf.Any normalizes to any."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: google.protobuf.Any\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: any\n"
+    }
+    expr_tests {
+      name: "message_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "cel.expr.conformance.proto3.TestAllTypes{single_string: 'hello'}"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          object_value {
+            [type.googleapis.com/cel.expr.conformance.proto3.TestAllTypes] {
+              single_string: "hello"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+sections {
+  name: "type"
+  description: "Canonical type<T> type-of-type signatures and bare type alias."
+
+  tests {
+    name: "type"
+    description: "Type-of-type signatures with primitive, dyn, bare, nested, alias, and message parameters."
+    env_yaml:
+      "variables:\n"
+      "  - name: t_alias\n"
+      "    type: \"type<google.protobuf.Int64Value>\"\n"
+      "  - name: t_bare\n"
+      "    type: type\n"
+      "  - name: t_dyn\n"
+      "    type: \"type<dyn>\"\n"
+      "  - name: t_int\n"
+      "    type: \"type<int>\"\n"
+      "  - name: t_list\n"
+      "    type: \"type<list<string>>\"\n"
+      "  - name: t_msg\n"
+      "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: t_alias\n"
+        "    type: \"type<int_wrapper>\"\n"
+        "  - name: t_bare\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_dyn\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_int\n"
+        "    type: \"type<int>\"\n"
+        "  - name: t_list\n"
+        "    type: \"type<list<string>>\"\n"
+        "  - name: t_msg\n"
+        "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    }
+    expr_tests {
+      name: "t_int"
+      expr: "t_int"
+      deduced_type {
+        type {
+          primitive: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_int_eval"
+      expr: "t_int == int"
+      input {
+        key: "t_int"
+        value {
+          expr: "int"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn"
+      expr: "t_dyn"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn_eval"
+      expr: "t_dyn == string"
+      input {
+        key: "t_dyn"
+        value {
+          expr: "string"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare"
+      expr: "t_bare"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare_eval"
+      expr: "t_bare == bool"
+      input {
+        key: "t_bare"
+        value {
+          expr: "bool"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_list"
+      expr: "t_list"
+      deduced_type {
+        type {
+          list_type {
+            elem_type {
+              primitive: STRING
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "t_alias"
+      expr: "t_alias"
+      deduced_type {
+        type {
+          wrapper: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_msg"
+      expr: "t_msg"
+      deduced_type {
+        type {
+          message_type: "cel.expr.conformance.proto3.TestAllTypes"
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "type_empty_params"
+    description: "type signature with empty type parameter list is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<>\"\n"
+    output {
+      errors: "empty type parameter list"
+    }
+  }
+
+  tests {
+    name: "type_too_many_params"
+    description: "type signature with more than one type parameter is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<int, string>\"\n"
+    output {
+      errors: "type expects at most 1 parameter"
+    }
+  }
+}
+
+sections {
   name: "errors"
   description: "Invalid type signatures."
 
@@ -1282,6 +2414,54 @@ sections {
       "    type: int\n"
     output {
       errors: "Duplicate key 'type'"
+    }
+  }
+
+  tests {
+    name: "primitive_with_params"
+    description: "Primitive type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"bool<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "wrapper_with_params"
+    description: "Wrapper type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"google.protobuf.Int64Value<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "dyn_with_params"
+    description: "dyn type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"dyn<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "any_with_params"
+    description: "any type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"any<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
     }
   }
 }
