@@ -15,3 +15,4 @@ tasks:
       - '--incompatible_autoload_externally=proto_library,cc_proto_library,java_proto_library'
     build_targets:
       - '@cel-conformance//...'
+      - '-@cel-conformance//tools/...'
