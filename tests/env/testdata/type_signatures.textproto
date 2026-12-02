@@ -1257,6 +1257,282 @@ sections {
 }
 
 sections {
+  name: "wrappers"
+  description: "Canonical wrapper types and protobuf well-known wrapper aliases."
+
+  tests {
+    name: "wrappers"
+    description: "Canonical wrapper type signatures for all primitive types."
+    env_yaml:
+      "variables:\n"
+      "  - name: w_bool\n"
+      "    type: bool_wrapper\n"
+      "  - name: w_bytes\n"
+      "    type: bytes_wrapper\n"
+      "  - name: w_double\n"
+      "    type: double_wrapper\n"
+      "  - name: w_int\n"
+      "    type: int_wrapper\n"
+      "  - name: w_string\n"
+      "    type: string_wrapper\n"
+      "  - name: w_uint\n"
+      "    type: uint_wrapper\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: w_bool\n"
+        "    type: bool_wrapper\n"
+        "  - name: w_bytes\n"
+        "    type: bytes_wrapper\n"
+        "  - name: w_double\n"
+        "    type: double_wrapper\n"
+        "  - name: w_int\n"
+        "    type: int_wrapper\n"
+        "  - name: w_string\n"
+        "    type: string_wrapper\n"
+        "  - name: w_uint\n"
+        "    type: uint_wrapper\n"
+    }
+    expr_tests {
+      name: "bool_wrapper"
+      expr: "w_bool"
+      input {
+        key: "w_bool"
+        value {
+          expr: "true"
+        }
+      }
+      deduced_type {
+        wrapper: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "bool_wrapper_null"
+      expr: "w_bool"
+      input {
+        key: "w_bool"
+        value {
+          expr: "null"
+        }
+      }
+      deduced_type {
+        wrapper: BOOL
+      }
+      output {
+        result_value {
+          null_value: NULL_VALUE
+        }
+      }
+    }
+    expr_tests {
+      name: "int_wrapper"
+      expr: "w_int"
+      input {
+        key: "w_int"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        wrapper: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "uint_wrapper"
+      expr: "w_uint"
+      input {
+        key: "w_uint"
+        value {
+          expr: "42u"
+        }
+      }
+      deduced_type {
+        wrapper: UINT64
+      }
+      output {
+        result_value {
+          uint64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "double_wrapper"
+      expr: "w_double"
+      input {
+        key: "w_double"
+        value {
+          expr: "3.14"
+        }
+      }
+      deduced_type {
+        wrapper: DOUBLE
+      }
+      output {
+        result_value {
+          double_value: 3.14
+        }
+      }
+    }
+    expr_tests {
+      name: "string_wrapper"
+      expr: "w_string"
+      input {
+        key: "w_string"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        wrapper: STRING
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "bytes_wrapper"
+      expr: "w_bytes"
+      input {
+        key: "w_bytes"
+        value {
+          expr: "b'abc'"
+        }
+      }
+      deduced_type {
+        wrapper: BYTES
+      }
+      output {
+        result_value {
+          bytes_value: "abc"
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "wrapper_aliases"
+    description: "Protobuf well-known wrapper aliases normalize to canonical wrapper types."
+    env_yaml:
+      "variables:\n"
+      "  - name: bool_val\n"
+      "    type: google.protobuf.BoolValue\n"
+      "  - name: bytes_val\n"
+      "    type: google.protobuf.BytesValue\n"
+      "  - name: double_val\n"
+      "    type: google.protobuf.DoubleValue\n"
+      "  - name: float_val\n"
+      "    type: google.protobuf.FloatValue\n"
+      "  - name: int32_val\n"
+      "    type: google.protobuf.Int32Value\n"
+      "  - name: int64_val\n"
+      "    type: google.protobuf.Int64Value\n"
+      "  - name: string_val\n"
+      "    type: google.protobuf.StringValue\n"
+      "  - name: uint32_val\n"
+      "    type: google.protobuf.UInt32Value\n"
+      "  - name: uint64_val\n"
+      "    type: google.protobuf.UInt64Value\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: bool_val\n"
+        "    type: bool_wrapper\n"
+        "  - name: bytes_val\n"
+        "    type: bytes_wrapper\n"
+        "  - name: double_val\n"
+        "    type: double_wrapper\n"
+        "  - name: float_val\n"
+        "    type: double_wrapper\n"
+        "  - name: int32_val\n"
+        "    type: int_wrapper\n"
+        "  - name: int64_val\n"
+        "    type: int_wrapper\n"
+        "  - name: string_val\n"
+        "    type: string_wrapper\n"
+        "  - name: uint32_val\n"
+        "    type: uint_wrapper\n"
+        "  - name: uint64_val\n"
+        "    type: uint_wrapper\n"
+    }
+    expr_tests {
+      name: "bool_value"
+      expr: "bool_val"
+      deduced_type {
+        wrapper: BOOL
+      }
+    }
+    expr_tests {
+      name: "int64_value"
+      expr: "int64_val"
+      deduced_type {
+        wrapper: INT64
+      }
+    }
+    expr_tests {
+      name: "int32_value"
+      expr: "int32_val"
+      deduced_type {
+        wrapper: INT64
+      }
+    }
+    expr_tests {
+      name: "uint64_value"
+      expr: "uint64_val"
+      deduced_type {
+        wrapper: UINT64
+      }
+    }
+    expr_tests {
+      name: "uint32_value"
+      expr: "uint32_val"
+      deduced_type {
+        wrapper: UINT64
+      }
+    }
+    expr_tests {
+      name: "double_value"
+      expr: "double_val"
+      deduced_type {
+        wrapper: DOUBLE
+      }
+    }
+    expr_tests {
+      name: "float_value"
+      expr: "float_val"
+      deduced_type {
+        wrapper: DOUBLE
+      }
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "string_val"
+      deduced_type {
+        wrapper: STRING
+      }
+    }
+    expr_tests {
+      name: "bytes_value"
+      expr: "bytes_val"
+      deduced_type {
+        wrapper: BYTES
+      }
+    }
+  }
+}
+
+sections {
   name: "errors"
   description: "Invalid type signatures."
 
@@ -1282,6 +1558,30 @@ sections {
       "    type: int\n"
     output {
       errors: "Duplicate key 'type'"
+    }
+  }
+
+  tests {
+    name: "primitive_with_params"
+    description: "Primitive type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"bool<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "wrapper_with_params"
+    description: "Wrapper type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"google.protobuf.Int64Value<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
     }
   }
 }
