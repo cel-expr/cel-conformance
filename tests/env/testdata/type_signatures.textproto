@@ -1755,6 +1755,197 @@ sections {
 }
 
 sections {
+  name: "type"
+  description: "Canonical type<T> type-of-type signatures and bare type alias."
+
+  tests {
+    name: "type"
+    description: "Type-of-type signatures with primitive, dyn, bare, nested, alias, message, and recursive parameters."
+    env_yaml:
+      "variables:\n"
+      "  - name: t_alias\n"
+      "    type: \"type<google.protobuf.Int64Value>\"\n"
+      "  - name: t_bare\n"
+      "    type: type\n"
+      "  - name: t_dyn\n"
+      "    type: \"type<dyn>\"\n"
+      "  - name: t_int\n"
+      "    type: \"type<int>\"\n"
+      "  - name: t_list\n"
+      "    type: \"type<list<string>>\"\n"
+      "  - name: t_msg\n"
+      "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+      "  - name: t_type\n"
+      "    type: \"type<type<int>>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: t_alias\n"
+        "    type: \"type<int_wrapper>\"\n"
+        "  - name: t_bare\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_dyn\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_int\n"
+        "    type: \"type<int>\"\n"
+        "  - name: t_list\n"
+        "    type: \"type<list<string>>\"\n"
+        "  - name: t_msg\n"
+        "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+        "  - name: t_type\n"
+        "    type: \"type<type<int>>\"\n"
+    }
+    expr_tests {
+      name: "t_int"
+      expr: "t_int"
+      deduced_type {
+        type {
+          primitive: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_int_eval"
+      expr: "t_int == int"
+      input {
+        key: "t_int"
+        value {
+          expr: "int"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn"
+      expr: "t_dyn"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn_eval"
+      expr: "t_dyn == string"
+      input {
+        key: "t_dyn"
+        value {
+          expr: "string"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare"
+      expr: "t_bare"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare_eval"
+      expr: "t_bare == bool"
+      input {
+        key: "t_bare"
+        value {
+          expr: "bool"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_list"
+      expr: "t_list"
+      deduced_type {
+        type {
+          list_type {
+            elem_type {
+              primitive: STRING
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "t_alias"
+      expr: "t_alias"
+      deduced_type {
+        type {
+          wrapper: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_msg"
+      expr: "t_msg"
+      deduced_type {
+        type {
+          message_type: "cel.expr.conformance.proto3.TestAllTypes"
+        }
+      }
+    }
+    expr_tests {
+      name: "t_type"
+      expr: "t_type"
+      deduced_type {
+        type {
+          type {
+            primitive: INT64
+          }
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "type_empty_params"
+    description: "type signature with empty type parameter list is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<>\"\n"
+    output {
+      errors: "empty type parameter list"
+    }
+  }
+
+  tests {
+    name: "type_too_many_params"
+    description: "type signature with more than one type parameter is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<int, string>\"\n"
+    output {
+      errors: "type expects at most 1 parameter"
+    }
+  }
+}
+
+sections {
   name: "errors"
   description: "Invalid type signatures."
 
