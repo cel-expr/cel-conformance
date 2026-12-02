@@ -1533,6 +1533,404 @@ sections {
 }
 
 sections {
+  name: "dyn"
+  description: "Dynamic type (dyn) and google.protobuf.Value alias."
+
+  tests {
+    name: "dyn"
+    description: "Canonical dyn type signature accepts arbitrary dynamic values."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: dyn\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: dyn\n"
+    }
+    expr_tests {
+      name: "int_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "list_index"
+      expr: "x[0]"
+      input {
+        key: "x"
+        value {
+          expr: "[1, 2]"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          int64_value: 1
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "dyn_alias"
+    description: "Alias google.protobuf.Value normalizes to dyn."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: google.protobuf.Value\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: dyn\n"
+    }
+    expr_tests {
+      name: "string_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "'hello'"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          string_value: "hello"
+        }
+      }
+    }
+    expr_tests {
+      name: "null_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "null"
+        }
+      }
+      deduced_type {
+        dyn {}
+      }
+      output {
+        result_value {
+          null_value: NULL_VALUE
+        }
+      }
+    }
+  }
+}
+
+sections {
+  name: "any"
+  description: "Well-known any type and google.protobuf.Any alias."
+
+  tests {
+    name: "any"
+    description: "Canonical any type signature."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: any\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: any\n"
+    }
+    expr_tests {
+      name: "message_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "cel.expr.conformance.proto3.TestAllTypes{single_int64: 42}"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          object_value {
+            [type.googleapis.com/cel.expr.conformance.proto3.TestAllTypes] {
+              single_int64: 42
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "primitive_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "42"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "any_alias"
+    description: "Alias google.protobuf.Any normalizes to any."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: google.protobuf.Any\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: any\n"
+    }
+    expr_tests {
+      name: "message_value"
+      expr: "x"
+      input {
+        key: "x"
+        value {
+          expr: "cel.expr.conformance.proto3.TestAllTypes{single_string: 'hello'}"
+        }
+      }
+      deduced_type {
+        well_known: ANY
+      }
+      output {
+        result_value {
+          object_value {
+            [type.googleapis.com/cel.expr.conformance.proto3.TestAllTypes] {
+              single_string: "hello"
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
+sections {
+  name: "type"
+  description: "Canonical type<T> type-of-type signatures and bare type alias."
+
+  tests {
+    name: "type"
+    description: "Type-of-type signatures with primitive, dyn, bare, nested, alias, and message parameters."
+    env_yaml:
+      "variables:\n"
+      "  - name: t_alias\n"
+      "    type: \"type<google.protobuf.Int64Value>\"\n"
+      "  - name: t_bare\n"
+      "    type: type\n"
+      "  - name: t_dyn\n"
+      "    type: \"type<dyn>\"\n"
+      "  - name: t_int\n"
+      "    type: \"type<int>\"\n"
+      "  - name: t_list\n"
+      "    type: \"type<list<string>>\"\n"
+      "  - name: t_msg\n"
+      "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: t_alias\n"
+        "    type: \"type<int_wrapper>\"\n"
+        "  - name: t_bare\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_dyn\n"
+        "    type: \"type<dyn>\"\n"
+        "  - name: t_int\n"
+        "    type: \"type<int>\"\n"
+        "  - name: t_list\n"
+        "    type: \"type<list<string>>\"\n"
+        "  - name: t_msg\n"
+        "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    }
+    expr_tests {
+      name: "t_int"
+      expr: "t_int"
+      deduced_type {
+        type {
+          primitive: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_int_eval"
+      expr: "t_int == int"
+      input {
+        key: "t_int"
+        value {
+          expr: "int"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn"
+      expr: "t_dyn"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_dyn_eval"
+      expr: "t_dyn == string"
+      input {
+        key: "t_dyn"
+        value {
+          expr: "string"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare"
+      expr: "t_bare"
+      deduced_type {
+        type {
+          dyn {}
+        }
+      }
+    }
+    expr_tests {
+      name: "t_bare_eval"
+      expr: "t_bare == bool"
+      input {
+        key: "t_bare"
+        value {
+          expr: "bool"
+        }
+      }
+      deduced_type {
+        primitive: BOOL
+      }
+      output {
+        result_value {
+          bool_value: true
+        }
+      }
+    }
+    expr_tests {
+      name: "t_list"
+      expr: "t_list"
+      deduced_type {
+        type {
+          list_type {
+            elem_type {
+              primitive: STRING
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "t_alias"
+      expr: "t_alias"
+      deduced_type {
+        type {
+          wrapper: INT64
+        }
+      }
+    }
+    expr_tests {
+      name: "t_msg"
+      expr: "t_msg"
+      deduced_type {
+        type {
+          message_type: "cel.expr.conformance.proto3.TestAllTypes"
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "type_empty_params"
+    description: "type signature with empty type parameter list is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<>\"\n"
+    output {
+      errors: "empty type parameter list"
+    }
+  }
+
+  tests {
+    name: "type_too_many_params"
+    description: "type signature with more than one type parameter is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"type<int, string>\"\n"
+    output {
+      errors: "type expects at most 1 parameter"
+    }
+  }
+}
+
+sections {
   name: "errors"
   description: "Invalid type signatures."
 
@@ -1580,6 +1978,30 @@ sections {
       "variables:\n"
       "  - name: x\n"
       "    type: \"google.protobuf.Int64Value<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "dyn_with_params"
+    description: "dyn type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"dyn<int>\"\n"
+    output {
+      errors: "cannot have type parameters"
+    }
+  }
+
+  tests {
+    name: "any_with_params"
+    description: "any type signature with type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"any<int>\"\n"
     output {
       errors: "cannot have type parameters"
     }
