@@ -620,3 +620,88 @@ section {
     value: { bool_value: true }
   }
 }
+section {
+  name: "timestamp"
+  description: "Conversions to timestamp."
+  test {
+    name: "int_zero"
+    expr: "timestamp(0)"
+    value {
+      object_value {
+        [type.googleapis.com/google.protobuf.Timestamp] {}
+      }
+    }
+  }
+  test {
+    name: "int_positive"
+    expr: "timestamp(1000000000)"
+    value {
+      object_value {
+        [type.googleapis.com/google.protobuf.Timestamp] {
+          seconds: 1000000000
+        }
+      }
+    }
+  }
+  test {
+    name: "int_negative"
+    expr: "timestamp(-1)"
+    value {
+      object_value {
+        [type.googleapis.com/google.protobuf.Timestamp] {
+          seconds: -1
+        }
+      }
+    }
+  }
+  test {
+    name: "int_min"
+    expr: "timestamp(-62135596800)"
+    value {
+      object_value {
+        [type.googleapis.com/google.protobuf.Timestamp] {
+          seconds: -62135596800
+        }
+      }
+    }
+  }
+  test {
+    name: "int_max"
+    expr: "timestamp(253402300799)"
+    value {
+      object_value {
+        [type.googleapis.com/google.protobuf.Timestamp] {
+          seconds: 253402300799
+        }
+      }
+    }
+  }
+  test {
+    name: "int_range_under"
+    expr: "timestamp(-62135596801)"
+    eval_error {
+      errors { message: "range" }
+    }
+  }
+  test {
+    name: "int_range_over"
+    expr: "timestamp(253402300800)"
+    eval_error {
+      errors { message: "range" }
+    }
+  }
+  test {
+    name: "int_range_int64_min"
+    expr: "timestamp(-9223372036854775808)"
+    eval_error {
+      errors { message: "range" }
+    }
+  }
+  test {
+    name: "int_range_int64_max"
+    expr: "timestamp(9223372036854775807)"
+    eval_error {
+      errors { message: "range" }
+    }
+  }
+}

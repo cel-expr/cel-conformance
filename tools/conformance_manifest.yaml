@@ -87,6 +87,7 @@ columns:
     absent_suites:
       - sets_ext.textproto
     absent_sections:
+      - conversions/timestamp
       - type_deductions/type_parameters_in_type_type
       - type_deductions/empty_range_nested_comprehensions
       - type_deductions/type_decay
@@ -325,6 +326,7 @@ columns:
     disabled_suites:
       - network_ext.textproto
     absent_sections:
+      - conversions/timestamp
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
     # Tests added after 6dccde4: PRs #536, #537, #538.
@@ -380,6 +382,7 @@ columns:
     disabled_suites:
       - network_ext.textproto
     absent_sections:
+      - conversions/timestamp
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
     # Tests added after 6dccde4: PRs #536, #537, #538.
@@ -447,6 +450,7 @@ columns:
     absent_suites:
       - sets_ext.textproto
     absent_sections:
+      - conversions/timestamp
       - type_deductions/type_parameters_in_type_type
       - type_deductions/empty_range_nested_comprehensions
       - type_deductions/type_decay
