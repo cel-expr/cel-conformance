@@ -325,8 +325,6 @@ columns:
     # only when bumping `runtime_version` or enabling fixed suites/tests.
     disabled_suites:
       - network_ext.textproto
-    absent_suites:
-      - regex_ext.textproto
     absent_sections:
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
@@ -382,8 +380,6 @@ columns:
     # only when bumping `runtime_version` or enabling fixed suites/tests.
     disabled_suites:
       - network_ext.textproto
-    absent_suites:
-      - regex_ext.textproto
     absent_sections:
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
@@ -432,6 +428,7 @@ columns:
       - block_ext/basic/optional_map_chained
       - block_ext/basic/optional_message
       - lists_ext
+      - regex_ext/extract
   # https://github.com/cel-expr/cel-java/blob/v0.15.0/conformance/src/test/java/dev/cel/conformance/BUILD.bazel
   # Planner runtime (`_TESTS_TO_SKIP_PLANNER`); the legacy runtime is excluded.
   # cel-spec pinned to BCR 0.25.3 (ba58ae5) in MODULE.bazel.
