@@ -1264,6 +1264,21 @@ sections {
       }
     }
   }
+
+  tests {
+    name: "unqualified_message_type_with_container"
+    description: "Unqualified message type names in declarations are not resolved using the container and are rejected as undefined types."
+    env_yaml:
+      "container: cel.expr.conformance.proto3\n"
+      "variables:\n"
+      "  - name: x\n"
+      "    type: TestAllTypes\n"
+    output {
+      errors {
+        error: "undefined type name"
+      }
+    }
+  }
 }
 
 sections {
