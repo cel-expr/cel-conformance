@@ -85,6 +85,17 @@ message TestOutput {
   // The expected exported environment YAML of the test case.
   string exported_env_yaml = 1;
 
-  // Expected error substrings. Success if all expected errors match.
-  repeated string errors = 4;
+  // Expected errors when parsing or building the environment.
+  // Each matcher corresponds to an expected error; all matchers must match
+  // (AND semantics).
+  repeated ErrorMatcher errors = 4;
+}
+
+// Matches an error produced when parsing or building an environment.
+message ErrorMatcher {
+  // Optional alternative error substrings (OR semantics).
+  // If empty, any error satisfies this matcher.
+  // If non-empty, at least one substring must appear in the actual error
+  // message. Entries must be non-empty.
+  repeated string error = 1;
 }

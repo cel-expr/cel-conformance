@@ -659,7 +659,9 @@ sections {
       "  - name: x\n"
       "    type: \"list<>\"\n"
     output {
-      errors: "empty type parameter list"
+      errors {
+        error: "empty type parameter list"
+      }
     }
   }
 
@@ -671,7 +673,9 @@ sections {
       "  - name: x\n"
       "    type: \"list<int, string>\"\n"
     output {
-      errors: "list expects at most 1 parameter"
+      errors {
+        error: "list expects at most 1 parameter"
+      }
     }
   }
 }
@@ -1024,7 +1028,9 @@ sections {
       "  - name: x\n"
       "    type: \"map<int>\"\n"
     output {
-      errors: "map expects 0 or 2 parameters"
+      errors {
+        error: "map expects 0 or 2 parameters"
+      }
     }
   }
 
@@ -1036,7 +1042,9 @@ sections {
       "  - name: x\n"
       "    type: \"map<>\"\n"
     output {
-      errors: "empty type parameter list"
+      errors {
+        error: "empty type parameter list"
+      }
     }
   }
 
@@ -1048,7 +1056,9 @@ sections {
       "  - name: x\n"
       "    type: \"map<int, string, bool>\"\n"
     output {
-      errors: "map expects 0 or 2 parameters"
+      errors {
+        error: "map expects 0 or 2 parameters"
+      }
     }
   }
 }
@@ -1584,7 +1594,9 @@ sections {
       "  - name: x\n"
       "    type: optional_type\n"
     output {
-      errors: "optional_type expects 1 parameter"
+      errors {
+        error: "optional_type expects 1 parameter"
+      }
     }
   }
 
@@ -1599,7 +1611,9 @@ sections {
       "  - name: x\n"
       "    type: \"optional_type<>\"\n"
     output {
-      errors: "empty type parameter list"
+      errors {
+        error: "empty type parameter list"
+      }
     }
   }
 
@@ -1614,7 +1628,9 @@ sections {
       "  - name: x\n"
       "    type: \"optional_type<int, string>\"\n"
     output {
-      errors: "optional_type expects 1 parameter"
+      errors {
+        error: "optional_type expects 1 parameter"
+      }
     }
   }
 }
@@ -2509,7 +2525,9 @@ sections {
       "  - name: x\n"
       "    type: \"type<>\"\n"
     output {
-      errors: "empty type parameter list"
+      errors {
+        error: "empty type parameter list"
+      }
     }
   }
 
@@ -2521,7 +2539,9 @@ sections {
       "  - name: x\n"
       "    type: \"type<int, string>\"\n"
     output {
-      errors: "type expects at most 1 parameter"
+      errors {
+        error: "type expects at most 1 parameter"
+      }
     }
   }
 }
@@ -2538,7 +2558,9 @@ sections {
       "  - name: x\n"
       "    type: \"map<int,\"\n"
     output {
-      errors: "Invalid type signature"
+      errors {
+        error: "Invalid type signature"
+      }
     }
   }
 
@@ -2551,7 +2573,9 @@ sections {
       "    type: bool\n"
       "    type: int\n"
     output {
-      errors: "Duplicate key 'type'"
+      errors {
+        error: "Duplicate key 'type'"
+      }
     }
   }
 
@@ -2563,7 +2587,9 @@ sections {
       "  - name: x\n"
       "    type: \"bool<int>\"\n"
     output {
-      errors: "cannot have type parameters"
+      errors {
+        error: "cannot have type parameters"
+      }
     }
   }
 
@@ -2575,7 +2601,9 @@ sections {
       "  - name: x\n"
       "    type: \"google.protobuf.Int64Value<int>\"\n"
     output {
-      errors: "cannot have type parameters"
+      errors {
+        error: "cannot have type parameters"
+      }
     }
   }
 
@@ -2587,7 +2615,9 @@ sections {
       "  - name: x\n"
       "    type: \"dyn<int>\"\n"
     output {
-      errors: "cannot have type parameters"
+      errors {
+        error: "cannot have type parameters"
+      }
     }
   }
 
@@ -2599,7 +2629,9 @@ sections {
       "  - name: x\n"
       "    type: \"any<int>\"\n"
     output {
-      errors: "cannot have type parameters"
+      errors {
+        error: "cannot have type parameters"
+      }
     }
   }
 }
