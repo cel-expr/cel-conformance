@@ -2562,6 +2562,223 @@ sections {
 }
 
 sections {
+  name: "common_syntax"
+  description: "Common syntax rules: whitespace normalization and nesting depth."
+
+  tests {
+    name: "whitespace"
+    description: "Leading, trailing, and interior whitespace (spaces, tabs, CR, LF) outside escapes is stripped."
+    env_yaml:
+      "types:\n"
+      "  - name: my.pkg.Pair\n"
+      "    kind: opaque\n"
+      "    params: [\"~A\", \"~B\"]\n"
+      "variables:\n"
+      "  - name: in_list\n"
+      "    type: 'list< int >'\n"
+      "  - name: in_map\n"
+      "    type: 'map< string , int >'\n"
+      "  - name: in_opaque\n"
+      "    type: 'my.pkg.Pair< string , int >'\n"
+      "  - name: surrounding\n"
+      "    type: '  int  '\n"
+      "  - name: tabs_and_newlines\n"
+      "    type: \"map<\\tstring,\\n  list< int >\\r\\n>\"\n"
+    output {
+      exported_env_yaml:
+        "types:\n"
+        "  - name: my.pkg.Pair\n"
+        "    kind: opaque\n"
+        "    params: [\"~A\", \"~B\"]\n"
+        "variables:\n"
+        "  - name: in_list\n"
+        "    type: \"list<int>\"\n"
+        "  - name: in_map\n"
+        "    type: \"map<string,int>\"\n"
+        "  - name: in_opaque\n"
+        "    type: \"my.pkg.Pair<string,int>\"\n"
+        "  - name: surrounding\n"
+        "    type: int\n"
+        "  - name: tabs_and_newlines\n"
+        "    type: \"map<string,list<int>>\"\n"
+    }
+    expr_tests {
+      name: "surrounding"
+      expr: "surrounding"
+      input {
+        key: "surrounding"
+        value {
+          value {
+            int64_value: 42
+          }
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+    expr_tests {
+      name: "in_list"
+      expr: "in_list"
+      input {
+        key: "in_list"
+        value {
+          expr: "[1, 2]"
+        }
+      }
+      deduced_type {
+        list_type {
+          elem_type {
+            primitive: INT64
+          }
+        }
+      }
+      output {
+        result_value {
+          list_value {
+            values {
+              int64_value: 1
+            }
+            values {
+              int64_value: 2
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "in_map"
+      expr: "in_map"
+      input {
+        key: "in_map"
+        value {
+          expr: "{'a': 1}"
+        }
+      }
+      deduced_type {
+        map_type {
+          key_type {
+            primitive: STRING
+          }
+          value_type {
+            primitive: INT64
+          }
+        }
+      }
+      output {
+        result_value {
+          map_value {
+            entries {
+              key {
+                string_value: "a"
+              }
+              value {
+                int64_value: 1
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "tabs_and_newlines"
+      expr: "tabs_and_newlines"
+      input {
+        key: "tabs_and_newlines"
+        value {
+          expr: "{'k': [42]}"
+        }
+      }
+      deduced_type {
+        map_type {
+          key_type {
+            primitive: STRING
+          }
+          value_type {
+            list_type {
+              elem_type {
+                primitive: INT64
+              }
+            }
+          }
+        }
+      }
+      output {
+        result_value {
+          map_value {
+            entries {
+              key {
+                string_value: "k"
+              }
+              value {
+                list_value {
+                  values {
+                    int64_value: 42
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    expr_tests {
+      name: "in_opaque"
+      expr: "in_opaque"
+      deduced_type {
+        abstract_type {
+          name: "my.pkg.Pair"
+          parameter_types {
+            primitive: STRING
+          }
+          parameter_types {
+            primitive: INT64
+          }
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "nesting_depth_12"
+    description: "Nesting depth of 12 levels must be supported."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"list<list<list<list<list<list<list<list<list<list<list<int>>>>>>>>>>>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: x\n"
+        "    type: \"list<list<list<list<list<list<list<list<list<list<list<int>>>>>>>>>>>\"\n"
+    }
+    expr_tests {
+      name: "eval"
+      expr: "x[0][0][0][0][0][0][0][0][0][0][0]"
+      input {
+        key: "x"
+        value {
+          expr: "[[[[[[[[[[[42]]]]]]]]]]]"
+        }
+      }
+      deduced_type {
+        primitive: INT64
+      }
+      output {
+        result_value {
+          int64_value: 42
+        }
+      }
+    }
+  }
+}
+
+sections {
   name: "errors"
   description: "Invalid type signatures."
 
