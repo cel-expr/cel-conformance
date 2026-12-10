@@ -60,6 +60,11 @@ notes:
   proto3/set_null:
     columns:
       cpp_legacy: "C++ Legacy skips `list_value` and `single_struct` null assignment"
+  regex_ext/*:
+    columns:
+      go: "Suite not in the `cel-spec` release pinned by Go"
+      cpp: "Suite not in the `cel-spec` release pinned by C++"
+      java: "Suite not in the `cel-spec` release pinned by Java"
   sets_ext/*:
     columns:
       go: "Suite not in the `cel-spec` release pinned by Go"
