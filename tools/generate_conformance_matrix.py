@@ -26,6 +26,7 @@ import sys
 import textwrap
 import types
 from typing import Any
+from xml.etree import ElementTree
 
 from google.protobuf import text_format
 import yaml
@@ -85,6 +86,7 @@ class ManifestColumn:
     absent_sections: 'suite/section' keys absent or excluded for this column.
     absent_tests: 'suite/section/test' keys absent or excluded for this column.
     excluded_sections: 'suite/section' keys excluded globally from the matrix.
+    excluded_tests: 'suite/section/test' keys excluded globally from the matrix.
     build_file: Relative workspace path to runtime BUILD file with skips.
     build_skip_var: Variable name in build_file defining the skip list.
     build_tests_var: Variable name in build_file defining the test suites list.
@@ -110,6 +112,7 @@ class ManifestColumn:
   absent_sections: tuple[str, ...] = ()
   absent_tests: tuple[str, ...] = ()
   excluded_sections: tuple[str, ...] = ()
+  excluded_tests: tuple[str, ...] = ()
   build_file: str = ""
   build_skip_var: str = ""
   build_tests_var: str = ""
@@ -395,6 +398,7 @@ def load_manifest(path: str) -> list[ManifestColumn]:
             absent_sections=tuple(dict.fromkeys(col_absent_sections)),
             absent_tests=tuple(dict.fromkeys(col_absent_tests)),
             excluded_sections=tuple(dict.fromkeys(excluded_sections)),
+            excluded_tests=tuple(dict.fromkeys(excluded_tests)),
             build_file=str(item.get("build_file") or ""),
             build_skip_var=str(item.get("build_skip_var") or ""),
             build_tests_var=str(item.get("build_tests_var") or ""),
@@ -1962,6 +1966,607 @@ def collect_corpus_prefixes(
   return valid_prefixes
 
 
+_QUOTED_MANIFEST_FIELDS = frozenset({
+    "label",
+    "build_file",
+    "build_skip_var",
+    "build_tests_var",
+    "runtime_version",
+    "spec_commit",
+})
+
+
+def _extract_testcase_outcome(
+    elem: ElementTree.Element,
+) -> tuple[str, str]:
+  """Extracts (status, reason) from a JUnit <testcase> XML element.
+
+  Args:
+    elem: Parsed JUnit XML <testcase> element.
+
+  Returns:
+    Tuple of (status, reason) where status is 'pass', 'fail', or 'skipped'.
+  """
+  for tag in ("failure", "error"):
+    child = elem.find(tag)
+    if child is not None:
+      raw = (child.get("message") or child.text or "").strip()
+      msg = raw.splitlines()[0].strip() if raw else ""
+      return ("fail", msg)
+  skipped = elem.find("skipped")
+  if skipped is not None:
+    raw = (skipped.get("message") or skipped.text or "").strip()
+    msg = raw.splitlines()[0].strip() if raw else ""
+    return ("skipped", msg)
+  return ("pass", "")
+
+
+def parse_junit_xml(xml_path: str) -> dict[str, tuple[str, str]]:
+  """Parses Bazel JUnit test.xml outcomes keyed by '<suite>/<section>/<test>'.
+
+  Supports Go rules_go (`TestConformance/<suite>/<section>/<test>`), C++
+  googletest (`classname='<suite>'`, `name='<section>/<test>'`), and Java
+  JUnit4 (`name='<suite>/<section>/<test>'`) formats.
+
+  Args:
+    xml_path: Filesystem path to a JUnit XML report file.
+
+  Returns:
+    Mapping from '<suite>/<section>/<test>' to (status, reason), where status
+    is 'pass', 'fail', or 'skipped'.
+  """
+  tree = ElementTree.parse(xml_path)
+  outcomes: dict[str, tuple[str, str]] = {}
+  for elem in tree.getroot().iter("testcase"):
+    name = elem.get("name") or ""
+    classname = elem.get("classname") or ""
+    key: str | None = None
+    if name == "TestConformance" or name.startswith("TestConformance/"):
+      stripped = (
+          "" if name == "TestConformance" else name[len("TestConformance/") :]
+      )
+      if stripped.count("/") >= 2:
+        key = stripped
+    elif name.count("/") >= 2:
+      key = name
+    elif classname and name:
+      candidate = f"{classname}/{name}"
+      if candidate.count("/") >= 2:
+        key = candidate
+    if key is None:
+      continue
+    outcomes[key] = _extract_testcase_outcome(elem)
+  return outcomes
+
+
+def extract_spec_commit(module_bazel_path: str) -> str:
+  """Extracts the pinned cel-conformance or cel-spec revision from MODULE.bazel.
+
+  Prefers `git_override` commits (checking 'cel-conformance' before
+  'cel-spec'), then falls back to `bazel_dep` versions, and finally 'HEAD'.
+
+  Args:
+    module_bazel_path: Filesystem path to a runtime's MODULE.bazel file.
+
+  Returns:
+    7-character commit prefix, 'v'-prefixed module version, or 'HEAD'.
+  """
+  with open(module_bazel_path, "r", encoding="utf-8") as f:
+    tree = ast.parse(f.read(), filename=module_bazel_path)
+
+  git_commits: dict[str, str] = {}
+  dep_versions: dict[str, str] = {}
+  for stmt in tree.body:
+    if not isinstance(stmt, ast.Expr) or not isinstance(stmt.value, ast.Call):
+      continue
+    call = stmt.value
+    if not isinstance(call.func, ast.Name):
+      continue
+    kwargs = {
+        kw.arg: kw.value.value
+        for kw in call.keywords
+        if kw.arg
+        and isinstance(kw.value, ast.Constant)
+        and isinstance(kw.value.value, str)
+    }
+    if call.func.id == "git_override":
+      mod = kwargs.get("module_name", "")
+      commit = kwargs.get("commit", "")
+      if mod in ("cel-conformance", "cel-spec") and commit:
+        git_commits.setdefault(mod, commit)
+    elif call.func.id == "bazel_dep":
+      dep = kwargs.get("name", "")
+      version = kwargs.get("version", "")
+      if dep in ("cel-conformance", "cel-spec") and version:
+        dep_versions.setdefault(dep, version)
+
+  for mod in ("cel-conformance", "cel-spec"):
+    if mod in git_commits:
+      return git_commits[mod][:7]
+  for mod in ("cel-conformance", "cel-spec"):
+    if mod in dep_versions:
+      version = dep_versions[mod]
+      return version if version.startswith("v") else f"v{version}"
+  return "HEAD"
+
+
+def _filter_corpus_exclusions(
+    suites: Sequence[SuiteCorpus],
+    excluded_sections: Set[str],
+    excluded_tests: Set[str],
+) -> list[SuiteCorpus]:
+  """Removes globally excluded sections and tests from a testdata corpus.
+
+  Args:
+    suites: Sequence of parsed (suite_name, filename, sections) tuples.
+    excluded_sections: Set of '<suite>/<section>' keys to remove.
+    excluded_tests: Set of '<suite>/<section>/<test>' keys to remove.
+
+  Returns:
+    Filtered list of SuiteCorpus tuples with empty sections/suites omitted.
+  """
+  filtered: list[SuiteCorpus] = []
+  for suite_name, filename, sections in suites:
+    kept_sections: list[SectionCorpus] = []
+    for sec_name, test_names in sections:
+      if f"{suite_name}/{sec_name}" in excluded_sections:
+        continue
+      kept_tests = [
+          t_name
+          for t_name in test_names
+          if f"{suite_name}/{sec_name}/{t_name}" not in excluded_tests
+      ]
+      if kept_tests:
+        kept_sections.append((sec_name, kept_tests))
+    if kept_sections:
+      filtered.append((suite_name, filename, kept_sections))
+  return filtered
+
+
+def _filter_skip_entries(
+    raw_skips: Sequence[str], valid_prefixes: Set[str]
+) -> list[str]:
+  """Filters raw skip entries to patterns present in valid_prefixes.
+
+  Args:
+    raw_skips: Sequence of raw skip strings (optionally comma-separated).
+    valid_prefixes: Set of valid '<suite>', '<suite>/<section>', and
+      '<suite>/<section>/<test>' path prefixes.
+
+  Returns:
+    Filtered skip entries preserving raw comma-grouped strings when all
+    expanded patterns match, or keeping only matching expanded patterns.
+  """
+  filtered: list[str] = []
+  for raw_entry in raw_skips:
+    expanded = expand_skip_patterns([raw_entry])
+    if not expanded:
+      continue
+    kept = [p for p in expanded if p in valid_prefixes]
+    if len(kept) == len(expanded):
+      filtered.append(raw_entry.strip().strip('"').strip("'"))
+    elif kept:
+      filtered.extend(kept)
+  return filtered
+
+
+def build_report_from_junit_xml(
+    column: ManifestColumn,
+    junit_xml_paths: Sequence[str],
+    runtime_build_path: str,
+    testdata_dir: str,
+    runtime_version: str = "HEAD",
+    spec_commit: str = "HEAD",
+) -> ConformanceReport:
+  """Builds a ConformanceReport by combining Bazel JUnit XMLs with BUILD metadata.
+
+  Uses Option A for disabled suites (enabled=False with status='not_enabled').
+
+  Args:
+    column: ManifestColumn defining runtime, config, and BUILD variable names.
+    junit_xml_paths: Sequence of JUnit test.xml file paths to ingest.
+    runtime_build_path: Path to the runtime's BUILD or BUILD.bazel file.
+    testdata_dir: Directory containing the runtime's pinned .textproto suites.
+    runtime_version: Runtime version or ref string recorded in the report.
+    spec_commit: Pinned cel-spec/cel-conformance revision string for the report.
+
+  Returns:
+    Constructed ConformanceReport matching the live JUnit execution results.
+  """
+  xml_outcomes: dict[str, tuple[str, str]] = {}
+  for xml_path in junit_xml_paths:
+    xml_outcomes.update(parse_junit_xml(xml_path))
+
+  filtered_suites = _filter_corpus_exclusions(
+      load_testdata_corpus(testdata_dir),
+      set(column.excluded_sections),
+      set(column.excluded_tests),
+  )
+
+  if column.build_tests_var:
+    raw_tests = extract_build_skip_list(
+        runtime_build_path, column.build_tests_var
+    )
+    enabled_files = {
+        os.path.basename(entry.strip().rsplit(":", 1)[-1])
+        for entry in raw_tests
+    }
+  else:
+    all_files = {filename for _, filename, _ in filtered_suites}
+    enabled_files = all_files - set(column.disabled_suites)
+
+  if column.build_skip_var:
+    raw_skips = extract_build_skip_list(
+        runtime_build_path, column.build_skip_var
+    )
+  else:
+    raw_skips = list(column.configured_skips)
+
+  valid_prefixes = collect_corpus_prefixes(filtered_suites)
+  configured_skips = _filter_skip_entries(raw_skips, valid_prefixes)
+  skip_set = set(expand_skip_patterns(configured_skips))
+
+  suite_reports: list[SuiteReport] = []
+  for suite_name, filename, sections in filtered_suites:
+    enabled = filename in enabled_files
+    suite_skipped = suite_name in skip_set
+    sec_reports: list[SectionReport] = []
+    for sec_name, test_names in sections:
+      if not enabled:
+        test_results = [
+            TestResult(name=t_name, status="not_enabled")
+            for t_name in test_names
+        ]
+      else:
+        sec_path = f"{suite_name}/{sec_name}"
+        sec_skipped = suite_skipped or (sec_path in skip_set)
+        test_results = []
+        for t_name in test_names:
+          full_path = f"{sec_path}/{t_name}"
+          outcome = xml_outcomes.get(full_path)
+          if outcome is None:
+            # Go testing.T.Run rewrites whitespace runes in subtest names to _.
+            outcome = xml_outcomes.get(re.sub(r"\s", "_", full_path))
+          is_skipped = sec_skipped or _is_test_path_skipped(full_path, skip_set)
+          if is_skipped:
+            observed = (
+                outcome[0]
+                if outcome is not None and outcome[0] in ("pass", "fail")
+                else ""
+            )
+            reason = (
+                outcome[1]
+                if outcome is not None and outcome[0] == "fail"
+                else ""
+            )
+            test_results.append(
+                TestResult(
+                    name=t_name,
+                    status="skipped",
+                    reason=reason,
+                    observed=observed,
+                )
+            )
+          elif outcome is None:
+            test_results.append(TestResult(name=t_name, status="not_run"))
+          else:
+            test_results.append(
+                TestResult(
+                    name=t_name,
+                    status=outcome[0],
+                    reason=outcome[1] if outcome[0] == "fail" else "",
+                )
+            )
+      sec_reports.append(
+          SectionReport(name=sec_name, tests=tuple(test_results))
+      )
+    suite_reports.append(
+        SuiteReport(
+            name=suite_name,
+            file=filename,
+            enabled=enabled,
+            sections=tuple(sec_reports),
+        )
+    )
+
+  return ConformanceReport(
+      runtime=column.runtime,
+      config=column.config,
+      runtime_version=runtime_version,
+      spec_commit=spec_commit,
+      configured_skips=tuple(configured_skips),
+      suites=tuple(suite_reports),
+  )
+
+
+def _prune_reports_to_head_corpus(
+    manifest: Sequence[ManifestColumn],
+    reports: Mapping[tuple[str, str], ConformanceReport],
+    head_testdata_suites: Sequence[SuiteCorpus],
+) -> dict[tuple[str, str], ConformanceReport]:
+  """Restricts live reports to suites, sections, and tests in the HEAD corpus.
+
+  Preserves live TestResult statuses, reasons, and observed outcomes while
+  dropping tests/sections/suites removed at HEAD or globally excluded.
+
+  Args:
+    manifest: Sequence of ManifestColumn definitions carrying global exclusions.
+    reports: Loaded ConformanceReport objects keyed by (runtime, config).
+    head_testdata_suites: Parsed HEAD .textproto testdata corpus.
+
+  Returns:
+    New mapping of pruned ConformanceReport objects keyed by (runtime, config).
+  """
+  excluded_sections: set[str] = set()
+  excluded_tests: set[str] = set()
+  for col in manifest:
+    excluded_sections.update(col.excluded_sections)
+    excluded_tests.update(col.excluded_tests)
+
+  filtered_head = _filter_corpus_exclusions(
+      head_testdata_suites, excluded_sections, excluded_tests
+  )
+  head_prefixes = collect_corpus_prefixes(filtered_head)
+  head_lookup: dict[str, dict[str, set[str]]] = {
+      suite_name: {sec_name: set(tests) for sec_name, tests in sections}
+      for suite_name, _, sections in filtered_head
+  }
+
+  pruned_reports: dict[tuple[str, str], ConformanceReport] = {}
+  for key, rep in reports.items():
+    kept_suites: list[SuiteReport] = []
+    for suite in rep.suites:
+      head_sections = head_lookup.get(suite.name)
+      if head_sections is None:
+        continue
+      kept_sections: list[SectionReport] = []
+      for sec in suite.sections:
+        head_tests = head_sections.get(sec.name)
+        if head_tests is None:
+          continue
+        kept_tests = tuple(t for t in sec.tests if t.name in head_tests)
+        if kept_tests:
+          kept_sections.append(SectionReport(name=sec.name, tests=kept_tests))
+      if kept_sections:
+        kept_suites.append(
+            SuiteReport(
+                name=suite.name,
+                file=suite.file,
+                enabled=suite.enabled,
+                sections=tuple(kept_sections),
+            )
+        )
+    pruned_skips = _filter_skip_entries(rep.configured_skips, head_prefixes)
+    pruned_reports[key] = ConformanceReport(
+        runtime=rep.runtime,
+        config=rep.config,
+        runtime_version=rep.runtime_version,
+        spec_commit=rep.spec_commit,
+        configured_skips=tuple(pruned_skips),
+        suites=tuple(kept_suites),
+        skip_reasons=dict(rep.skip_reasons),
+    )
+  return pruned_reports
+
+
+def _filter_ignored_build_skips(
+    existing_ignored: Sequence[str],
+    configured_skips: Sequence[str],
+) -> list[str]:
+  """Drops ignored_build_skips entries already covered by configured_skips.
+
+  Args:
+    existing_ignored: Existing ignored_build_skips entries from the manifest.
+    configured_skips: Live configured_skips patterns synced into the manifest.
+
+  Returns:
+    Remaining ignored_build_skips entries not covered by configured_skips.
+  """
+  expanded_skips = set(expand_skip_patterns(configured_skips))
+  remaining: list[str] = []
+  for raw_entry in existing_ignored:
+    expanded = expand_skip_patterns([raw_entry])
+    if not expanded:
+      continue
+    kept = [p for p in expanded if not _is_test_path_skipped(p, expanded_skips)]
+    if len(kept) == len(expanded):
+      remaining.append(raw_entry.strip().strip('"').strip("'"))
+    elif kept:
+      remaining.extend(kept)
+  return remaining
+
+
+def _serialize_manifest_yaml(
+    header_prefix: str, data: Mapping[str, Any]
+) -> str:
+  """Serializes manifest data to YAML while preserving double-quoted fields.
+
+  Args:
+    header_prefix: Leading comment and blank lines preserved at file start.
+    data: Manifest mapping containing optional excluded_* lists and columns.
+
+  Returns:
+    Serialized YAML text ready to write to conformance_manifest.yaml.
+  """
+  lines: list[str] = []
+  for top_key in ("excluded_sections", "excluded_tests"):
+    items = [str(x) for x in data.get(top_key) or []]
+    if items:
+      lines.append(f"{top_key}:")
+      for item in items:
+        lines.append(f"  - {_format_yaml_scalar(item)}")
+
+  lines.append("columns:")
+  list_keys_before_meta = (
+      "ignored_disabled_suites",
+      "ignored_build_skips",
+  )
+  list_keys_after_meta = (
+      "disabled_suites",
+      "absent_suites",
+      "absent_sections",
+      "absent_tests",
+      "configured_skips",
+  )
+  ordered_scalar_keys = (
+      "runtime",
+      "config",
+      "label",
+      "build_file",
+      "build_skip_var",
+      "build_tests_var",
+  )
+  known_keys = (
+      {"id"}
+      | set(ordered_scalar_keys)
+      | set(list_keys_before_meta)
+      | {"runtime_version", "spec_commit"}
+      | set(list_keys_after_meta)
+  )
+
+  def _append_column_list(key: str, raw_items: Any) -> None:
+    items = [str(x) for x in raw_items or []]
+    if items:
+      lines.append(f"    {key}:")
+      for item in items:
+        lines.append(f"      - {_format_yaml_scalar(item)}")
+
+  for col_dict in data.get("columns") or []:
+    lines.append(f"  - id: {_format_yaml_scalar(str(col_dict['id']))}")
+    for key in ordered_scalar_keys:
+      val = col_dict.get(key)
+      if not val:
+        continue
+      val_str = str(val)
+      if key in _QUOTED_MANIFEST_FIELDS:
+        lines.append(f"    {key}: {json.dumps(val_str, ensure_ascii=False)}")
+      else:
+        lines.append(f"    {key}: {_format_yaml_scalar(val_str)}")
+    for key in list_keys_before_meta:
+      _append_column_list(key, col_dict.get(key))
+    for key in ("runtime_version", "spec_commit"):
+      val_str = str(col_dict.get(key) or "HEAD")
+      lines.append(f"    {key}: {json.dumps(val_str, ensure_ascii=False)}")
+    for key in list_keys_after_meta:
+      _append_column_list(key, col_dict.get(key))
+    for key, val in col_dict.items():
+      if (
+          key in known_keys
+          or val is None
+          or (isinstance(val, (str, list, tuple, dict)) and not val)
+      ):
+        continue
+      if isinstance(val, Sequence) and not isinstance(val, str):
+        _append_column_list(str(key), val)
+      else:
+        lines.append(f"    {key}: {_format_yaml_scalar(str(val))}")
+
+  body = "\n".join(lines) + "\n"
+  if header_prefix and not header_prefix.endswith("\n"):
+    header_prefix += "\n"
+  return header_prefix + body
+
+
+def sync_manifest_from_reports(
+    manifest_path: str,
+    reports: Mapping[tuple[str, str], ConformanceReport],
+    head_testdata_suites: Sequence[SuiteCorpus],
+) -> bool:
+  """Updates conformance_manifest.yaml metadata and exclusions from live reports.
+
+  Args:
+    manifest_path: Filesystem path to conformance_manifest.yaml.
+    reports: Mapping from (runtime, config) to live ConformanceReport objects.
+    head_testdata_suites: Parsed HEAD .textproto testdata corpus.
+
+  Returns:
+    True if conformance_manifest.yaml content changed on disk, False otherwise.
+  """
+  with open(manifest_path, "r", encoding="utf-8") as f:
+    original_text = f.read()
+
+  header_lines: list[str] = []
+  for line in original_text.splitlines(keepends=True):
+    stripped = line.lstrip()
+    if not stripped or stripped.startswith("#"):
+      header_lines.append(line)
+    else:
+      break
+  header_prefix = "".join(header_lines)
+
+  data = yaml.safe_load(original_text) or {}
+  excluded_sections = {str(s) for s in data.get("excluded_sections") or []}
+  excluded_tests = {str(s) for s in data.get("excluded_tests") or []}
+  filtered_head = _filter_corpus_exclusions(
+      head_testdata_suites, excluded_sections, excluded_tests
+  )
+  head_filenames = {filename for _, filename, _ in filtered_head}
+  head_prefixes = collect_corpus_prefixes(filtered_head)
+
+  for col_dict in data.get("columns") or []:
+    runtime = str(col_dict["runtime"])
+    config = str(col_dict["config"])
+    rep = reports.get((runtime, config))
+    if rep is None:
+      continue
+
+    rep_by_file = {s.file: s for s in rep.suites}
+    rep_by_name = {s.name: s for s in rep.suites}
+    disabled_suites = [
+        s.file for s in rep.suites if not s.enabled and s.file in head_filenames
+    ]
+    configured_skips = _filter_skip_entries(rep.configured_skips, head_prefixes)
+
+    absent_suites: list[str] = []
+    absent_sections: list[str] = []
+    absent_tests: list[str] = []
+    for suite_name, filename, sections in filtered_head:
+      rep_suite = rep_by_file.get(filename) or rep_by_name.get(suite_name)
+      if rep_suite is None:
+        absent_suites.append(filename)
+        continue
+      for sec_name, test_names in sections:
+        rep_sec = rep_suite.get_section(sec_name)
+        if rep_sec is None:
+          absent_sections.append(f"{suite_name}/{sec_name}")
+          continue
+        rep_test_names = {t.name for t in rep_sec.tests}
+        for t_name in test_names:
+          if t_name not in rep_test_names:
+            absent_tests.append(f"{suite_name}/{sec_name}/{t_name}")
+
+    disabled_set = set(disabled_suites)
+    existing_ignored_disabled = [
+        str(s) for s in col_dict.get("ignored_disabled_suites") or []
+    ]
+    ignored_disabled = [
+        s for s in existing_ignored_disabled if s not in disabled_set
+    ]
+    existing_ignored_skips = [
+        str(s) for s in col_dict.get("ignored_build_skips") or []
+    ]
+    ignored_build_skips = _filter_ignored_build_skips(
+        existing_ignored_skips, configured_skips
+    )
+
+    col_dict["runtime_version"] = rep.runtime_version
+    col_dict["spec_commit"] = rep.spec_commit
+    col_dict["disabled_suites"] = disabled_suites
+    col_dict["absent_suites"] = absent_suites
+    col_dict["absent_sections"] = absent_sections
+    col_dict["absent_tests"] = absent_tests
+    col_dict["configured_skips"] = configured_skips
+    col_dict["ignored_disabled_suites"] = ignored_disabled
+    col_dict["ignored_build_skips"] = ignored_build_skips
+
+  new_text = _serialize_manifest_yaml(header_prefix, data)
+  if new_text == original_text:
+    return False
+  with open(manifest_path, "w", encoding="utf-8") as f:
+    f.write(new_text)
+  return True
+
+
 def validate_skips(
     report: ConformanceReport,
     testdata_suites: Sequence[SuiteCorpus] | None = None,
@@ -2568,7 +3173,82 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
       action="store_true",
       help="Disable syncing configured_skips from runtime BUILD files.",
   )
+  parser.add_argument(
+      "--junit_xml",
+      nargs="+",
+      default=None,
+      help="JUnit test.xml path(s) to convert into a ConformanceReport JSON.",
+  )
+  parser.add_argument(
+      "--report_col",
+      default=None,
+      help="Manifest column id or 'runtime/config' for --junit_xml.",
+  )
+  parser.add_argument(
+      "--runtime_build",
+      default=None,
+      help="Path to runtime BUILD/BUILD.bazel file for --junit_xml.",
+  )
+  parser.add_argument(
+      "--runtime_module",
+      default=None,
+      help=(
+          "Optional path to runtime MODULE.bazel to detect spec_commit for"
+          " --junit_xml."
+      ),
+  )
+  parser.add_argument(
+      "--runtime_version",
+      default="",
+      help="Runtime version string for --junit_xml.",
+  )
+  parser.add_argument(
+      "--spec_commit",
+      default="",
+      help=(
+          "Explicit cel-spec/cel-conformance commit/version override for"
+          " --junit_xml."
+      ),
+  )
+  parser.add_argument(
+      "--report_out",
+      default=None,
+      help="Output JSON path when building a report via --junit_xml.",
+  )
+  parser.add_argument(
+      "--sync_manifest_from_reports",
+      action="store_true",
+      help=(
+          "Update conformance_manifest.yaml metadata and exclusions from"
+          " --reports and --testdata_dir."
+      ),
+  )
   return parser.parse_args(argv)
+
+
+def _resolve_output_path(
+    rel_path: str,
+    candidate_bases: Sequence[str | None],
+    default_base: str | None,
+) -> str:
+  """Resolves a relative output path against the first matching parent dir.
+
+  Args:
+    rel_path: Relative output file path.
+    candidate_bases: Ordered base directories to check for an existing parent.
+    default_base: Fallback base directory if no parent directory exists yet.
+
+  Returns:
+    Normalized resolved output path.
+  """
+  for candidate_base in candidate_bases:
+    if candidate_base and os.path.dirname(rel_path):
+      parent = os.path.dirname(os.path.join(candidate_base, rel_path))
+      if os.path.isdir(parent):
+        return os.path.normpath(os.path.join(candidate_base, rel_path))
+  if default_base:
+    return os.path.normpath(os.path.join(default_base, rel_path))
+  return rel_path
 
 
 def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
@@ -2577,8 +3257,9 @@ def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
   Args:
     args: Parsed CLI namespace; path attributes ('manifest', 'notes',
       'testdata_dir', 'output', 'check_consistency', 'baseline_markdown',
-      'reports', 'build_root') are resolved in place against
-      BUILD_WORKING_DIRECTORY and BUILD_WORKSPACE_DIRECTORY when relative.
+      'reports', 'build_root', 'junit_xml', 'runtime_build', 'runtime_module',
+      'report_out') are resolved in place against BUILD_WORKING_DIRECTORY and
+      BUILD_WORKSPACE_DIRECTORY when relative.
 
   Returns:
     Resolved workspace or build root directory path for syncing runtime BUILD
@@ -2586,6 +3267,7 @@ def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
   """
   cwd_dir = os.environ.get("BUILD_WORKING_DIRECTORY")
   ws_dir = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+  has_junit_xml = bool(getattr(args, "junit_xml", None))
   spec_dir: str | None = None
   if ws_dir:
     real_ws = os.path.realpath(ws_dir)
@@ -2608,11 +3290,16 @@ def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
       args.notes = os.path.normpath(
           os.path.join(spec_dir, "tools", "conformance_notes.yaml")
       )
-    if not args.testdata_dir and not args.reports:
+    if not args.testdata_dir and not args.reports and not has_junit_xml:
       args.testdata_dir = os.path.normpath(
           os.path.join(spec_dir, "tests", "simple", "testdata")
       )
-    if not args.output and not args.check_consistency and not args.reports:
+    if (
+        not args.output
+        and not args.check_consistency
+        and not args.reports
+        and not has_junit_xml
+    ):
       args.output = os.path.normpath(
           os.path.join(spec_dir, "doc", "conformance.md")
       )
@@ -2649,24 +3336,38 @@ def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
         "output",
         "check_consistency",
         "baseline_markdown",
+        "runtime_build",
+        "runtime_module",
+        "report_out",
     ):
       p = getattr(args, attr, None)
       if p and not os.path.isabs(p):
         if attr == "output":
-          for candidate_base in (cwd_dir, ws_dir, spec_dir):
-            if (
-                candidate_base
-                and os.path.dirname(p)
-                and os.path.isdir(
-                    os.path.dirname(os.path.join(candidate_base, p))
-                )
-            ):
-              base = candidate_base
-              break
-          else:
-            base = spec_dir or cwd_dir or ws_dir
-          if base:
-            setattr(args, attr, os.path.normpath(os.path.join(base, p)))
+          setattr(
+              args,
+              attr,
+              _resolve_output_path(
+                  p,
+                  (cwd_dir, ws_dir, spec_dir),
+                  spec_dir or cwd_dir or ws_dir,
+              ),
+          )
+        elif attr == "report_out":
+          setattr(
+              args,
+              attr,
+              _resolve_output_path(
+                  p,
+                  (cwd_dir, ws_dir, spec_dir),
+                  cwd_dir or ws_dir or spec_dir,
+              ),
+          )
+        elif attr in ("runtime_build", "runtime_module"):
+          setattr(
+              args,
+              attr,
+              _resolve_rel(p, cwd_dir or ws_dir or spec_dir),
+          )
         else:
           setattr(args, attr, _resolve_rel(p, spec_dir or ws_dir or cwd_dir))
 
@@ -2675,6 +3376,13 @@ def _resolve_workspace_args(args: argparse.Namespace) -> str | None:
       args.reports = [
           r if os.path.isabs(r) else _resolve_rel(r, report_fallback)
           for r in args.reports
+      ]
+
+    if getattr(args, "junit_xml", None):
+      junit_fallback = cwd_dir or ws_dir or spec_dir
+      args.junit_xml = [
+          p if os.path.isabs(p) else _resolve_rel(p, junit_fallback)
+          for p in args.junit_xml
       ]
 
     if args.build_root and not os.path.isabs(args.build_root):
@@ -2746,6 +3454,7 @@ def _run_validation_gates(
   validation_errors.extend(validate_coverage(expected_sections, rendered_rows))
 
   if not args.no_validate_notes:
+    allow_fallback_notes = not args.reports or args.sync_manifest_from_reports
     validation_errors.extend(
         validate_notes(
             rendered_cells,
@@ -2753,7 +3462,7 @@ def _run_validation_gates(
             notes_config.column_notes,
             manifest,
             notes_config.callouts,
-            reports=reports if not args.reports else None,
+            reports=reports if allow_fallback_notes else None,
         )
     )
 
@@ -2797,6 +3506,69 @@ def _check_markdown_consistency(
   return None
 
 
+def _handle_junit_xml_mode(args: argparse.Namespace) -> int:
+  """Converts JUnit test.xml report(s) into a ConformanceReport JSON file.
+
+  Args:
+    args: Parsed CLI namespace containing junit_xml, report_col, runtime_build,
+      testdata_dir, report_out, and optional runtime_module / version flags.
+
+  Returns:
+    Exit code (0 on success, 1 on missing or invalid arguments).
+  """
+  if (
+      not args.manifest
+      or not args.report_col
+      or not args.runtime_build
+      or not args.testdata_dir
+      or not args.report_out
+  ):
+    print(
+        "ERROR: --manifest, --report_col, --runtime_build, --testdata_dir,"
+        " and --report_out are required with --junit_xml.",
+        file=sys.stderr,
+    )
+    return 1
+
+  manifest = load_manifest(args.manifest)
+  matching_cols = [
+      col
+      for col in manifest
+      if col.id == args.report_col
+      or f"{col.runtime}/{col.config}" == args.report_col
+  ]
+  if not matching_cols:
+    print(
+        f"ERROR: Unknown --report_col {args.report_col!r} in {args.manifest}.",
+        file=sys.stderr,
+    )
+    return 1
+  col = matching_cols[0]
+
+  runtime_module = args.runtime_module
+  spec_commit = args.spec_commit or (
+      extract_spec_commit(runtime_module)
+      if runtime_module and os.path.isfile(runtime_module)
+      else "HEAD"
+  )
+  runtime_version = args.runtime_version or col.runtime_version
+  report = build_report_from_junit_xml(
+      column=col,
+      junit_xml_paths=args.junit_xml,
+      runtime_build_path=args.runtime_build,
+      testdata_dir=args.testdata_dir,
+      runtime_version=runtime_version,
+      spec_commit=spec_commit,
+  )
+  out_dir = os.path.dirname(args.report_out)
+  if out_dir:
+    os.makedirs(out_dir, exist_ok=True)
+  with open(args.report_out, "w", encoding="utf-8") as f:
+    json.dump(report_to_dict(report), f, indent=2)
+    f.write("\n")
+  return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
   """CLI entry point for generating and validating the conformance matrix.
 
@@ -2808,6 +3580,9 @@ def main(argv: Sequence[str] | None = None) -> int:
   """
   args = _parse_args(argv)
   build_root = _resolve_workspace_args(args)
+
+  if args.junit_xml:
+    return _handle_junit_xml_mode(args)
 
   if not args.manifest or not args.notes:
     print(
@@ -2853,12 +3628,25 @@ def main(argv: Sequence[str] | None = None) -> int:
       return 1
     reports = synthesize_reports_from_manifest(manifest, testdata_suites)
 
+  sync_from_reports = args.sync_manifest_from_reports
+  if sync_from_reports:
+    if not args.reports or testdata_suites is None:
+      print(
+          "ERROR: --sync_manifest_from_reports requires both --reports and"
+          " --testdata_dir.",
+          file=sys.stderr,
+      )
+      return 1
+    reports = _prune_reports_to_head_corpus(manifest, reports, testdata_suites)
+    if sync_manifest_from_reports(args.manifest, reports, testdata_suites):
+      manifest = load_manifest(args.manifest)
+
   markdown, rendered_rows, rendered_cells = render_markdown(
       manifest=manifest,
       reports=reports,
       notes_config=notes_config,
       testdata_suites=testdata_suites,
-      synthesized=not args.reports,
+      synthesized=(not args.reports) or sync_from_reports,
   )
 
   base_md = None

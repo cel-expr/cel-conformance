@@ -37,14 +37,26 @@ validate the [CEL Conformance Coverage Matrix][conformance-matrix].
     Synchronization is intentionally one-way (append-only)
     so that new `HEAD` tests and skips are captured automatically without
     clobbering release-pinned or OSS-only skips in `conformance_manifest.yaml`.
-3.  **Status Resolution (`--testdata_dir` vs. `--reports`)**:
+3.  **Status Resolution (`--testdata_dir` vs. `--reports` vs. `--junit_xml`)**:
     *   **Manifest Synthesis**: When run with `--testdata_dir` alone, each
         runtime column is synthesized from `conformance_manifest.yaml` by
         applying its `disabled_suites`, `configured_skips`, `absent_suites`,
         `absent_sections`, and `absent_tests` against the `.textproto` corpus.
-    *   **Live Execution Reports**: When JSON execution reports are passed via
-        `--reports`, observed test outcomes (`passed`, `failed`, `skipped`) are
-        evaluated alongside the manifest configuration.
+    *   **Bazel JUnit Ingestion (`--junit_xml`)**: Converts native Bazel JUnit
+        `test.xml` outputs from `rules_go`, C++ `googletest`, and Java `JUnit4`
+        into a `ConformanceReport` JSON file (`--report_out`) using the
+        runtime's `BUILD` (`--runtime_build`) and optional `MODULE.bazel`
+        (`--runtime_module`). Suites omitted from the runtime's `_ALL_TESTS`
+        list are recorded as `not_enabled` (`⬜`).
+    *   **Live Execution Reports (`--reports`)**: When JSON execution reports
+        are passed via `--reports`, observed test outcomes (`passed`,
+        `failed`, `skipped`) are evaluated alongside the manifest
+        configuration. Passing `--sync_manifest_from_reports` alongside
+        `--reports` and `--testdata_dir` also prunes reports to the `HEAD`
+        corpus and updates `conformance_manifest.yaml` (`runtime_version`,
+        `spec_commit`, `disabled_suites`, `absent_*`, and `configured_skips`)
+        while preserving `ignored_disabled_suites` and `ignored_build_skips` so
+        offline synthesis matches `--check_consistency`.
 4.  **Automatic Fallback Note Synthesis**: When newly skipped sections lack a
     curated explanation in `conformance_notes.yaml`, the generator automatically
     synthesizes a fallback note identifying the skipped section or tests (e.g.
@@ -94,6 +106,28 @@ bazel run //tools:generate_conformance_matrix -- \
   --manifest tools/conformance_manifest.yaml \
   --notes tools/conformance_notes.yaml \
   --reports path/to/go_report.json path/to/cpp_report.json \
+  --baseline_markdown doc/conformance.md \
+  --output doc/conformance.md
+
+# Convert native Bazel JUnit test.xml into a ConformanceReport JSON:
+bazel run //tools:generate_conformance_matrix -- \
+  --manifest tools/conformance_manifest.yaml \
+  --junit_xml /path/to/bazel-testlogs/conformance/conformance_dashboard/test.xml \
+  --report_col go \
+  --runtime_build /path/to/runtime/conformance/BUILD.bazel \
+  --runtime_module /path/to/runtime/MODULE.bazel \
+  --runtime_version v0.33.2 \
+  --testdata_dir /path/to/pinned/tests/simple/testdata \
+  --report_out /tmp/report_go.json
+
+# Sync conformance_manifest.yaml and doc/conformance.md from live JSON reports:
+bazel run //tools:generate_conformance_matrix -- \
+  --manifest tools/conformance_manifest.yaml \
+  --notes tools/conformance_notes.yaml \
+  --reports /tmp/report_go.json /tmp/report_cpp_modern.json \
+  --testdata_dir tests/simple/testdata \
+  --sync_manifest_from_reports \
+  --strict_manifest \
   --baseline_markdown doc/conformance.md \
   --output doc/conformance.md
 
