@@ -85,6 +85,7 @@ columns:
     disabled_suites:
       - network_ext.textproto
     absent_suites:
+      - regex_ext.textproto
       - sets_ext.textproto
     absent_sections:
       - type_deductions/type_parameters_in_type_type
@@ -324,6 +325,8 @@ columns:
     # only when bumping `runtime_version` or enabling fixed suites/tests.
     disabled_suites:
       - network_ext.textproto
+    absent_suites:
+      - regex_ext.textproto
     absent_sections:
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
@@ -379,6 +382,8 @@ columns:
     # only when bumping `runtime_version` or enabling fixed suites/tests.
     disabled_suites:
       - network_ext.textproto
+    absent_suites:
+      - regex_ext.textproto
     absent_sections:
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
@@ -445,6 +450,7 @@ columns:
     disabled_suites:
       - network_ext.textproto
     absent_suites:
+      - regex_ext.textproto
       - sets_ext.textproto
     absent_sections:
       - type_deductions/type_parameters_in_type_type
