@@ -2368,11 +2368,11 @@ sections {
 
 sections {
   name: "type"
-  description: "Canonical type<T> type-of-type signatures and bare type alias."
+  description: "Canonical type and type<T> type-of-type signatures."
 
   tests {
     name: "type"
-    description: "Type-of-type signatures with primitive, dyn, bare, nested, alias, message, and recursive parameters."
+    description: "Type-of-type signatures with primitive, dyn, bare, nested, alias, and recursive parameters."
     env_yaml:
       "variables:\n"
       "  - name: t_alias\n"
@@ -2385,8 +2385,6 @@ sections {
       "    type: \"type<int>\"\n"
       "  - name: t_list\n"
       "    type: \"type<list<string>>\"\n"
-      "  - name: t_msg\n"
-      "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
       "  - name: t_type\n"
       "    type: \"type<type<int>>\"\n"
     output {
@@ -2395,15 +2393,13 @@ sections {
         "  - name: t_alias\n"
         "    type: \"type<int_wrapper>\"\n"
         "  - name: t_bare\n"
-        "    type: \"type<dyn>\"\n"
+        "    type: type\n"
         "  - name: t_dyn\n"
-        "    type: \"type<dyn>\"\n"
+        "    type: type\n"
         "  - name: t_int\n"
         "    type: \"type<int>\"\n"
         "  - name: t_list\n"
         "    type: \"type<list<string>>\"\n"
-        "  - name: t_msg\n"
-        "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
         "  - name: t_type\n"
         "    type: \"type<type<int>>\"\n"
     }
@@ -2438,9 +2434,7 @@ sections {
       name: "t_dyn"
       expr: "t_dyn"
       deduced_type {
-        type {
-          dyn {}
-        }
+        type {}
       }
     }
     expr_tests {
@@ -2465,9 +2459,7 @@ sections {
       name: "t_bare"
       expr: "t_bare"
       deduced_type {
-        type {
-          dyn {}
-        }
+        type {}
       }
     }
     expr_tests {
@@ -2511,15 +2503,6 @@ sections {
       }
     }
     expr_tests {
-      name: "t_msg"
-      expr: "t_msg"
-      deduced_type {
-        type {
-          message_type: "cel.expr.conformance.proto3.TestAllTypes"
-        }
-      }
-    }
-    expr_tests {
       name: "t_type"
       expr: "t_type"
       deduced_type {
@@ -2527,6 +2510,30 @@ sections {
           type {
             primitive: INT64
           }
+        }
+      }
+    }
+  }
+
+  tests {
+    name: "type_message"
+    description: "Type-of-type signature with a protobuf message type parameter."
+    env_yaml:
+      "variables:\n"
+      "  - name: t_msg\n"
+      "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    output {
+      exported_env_yaml:
+        "variables:\n"
+        "  - name: t_msg\n"
+        "    type: \"type<cel.expr.conformance.proto3.TestAllTypes>\"\n"
+    }
+    expr_tests {
+      name: "t_msg"
+      expr: "t_msg"
+      deduced_type {
+        type {
+          message_type: "cel.expr.conformance.proto3.TestAllTypes"
         }
       }
     }
