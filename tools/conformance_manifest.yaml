@@ -450,7 +450,6 @@ columns:
     disabled_suites:
       - network_ext.textproto
     absent_suites:
-      - regex_ext.textproto
       - sets_ext.textproto
     absent_sections:
       - type_deductions/type_parameters_in_type_type
