@@ -2873,4 +2873,310 @@ sections {
       }
     }
   }
+
+  tests {
+    name: "escaped_leading_backslash"
+    description: "Backslash prefix in type name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: '\\int'\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_middle_backslash"
+    description: "Backslash inside parameterized type name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: 'ma\\p<int,string>'\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_dots_in_type"
+    description: "Escaped dots inside qualified type name are rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: 'google\\.protobuf\\.Timestamp'\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "space_in_ident"
+    description: "Whitespace inside type identifier is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"int bool\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "missing_comma_in_map"
+    description: "Missing comma between map type parameters is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"map<string int>\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "space_after_dot"
+    description: "Whitespace after dot in qualified type name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"google. protobuf.Timestamp\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "leading_dot_ident"
+    description: "Leading dot in type identifier is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \".int\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "trailing_dot_ident"
+    description: "Trailing dot in type identifier is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"int.\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "double_dot_ident"
+    description: "Consecutive dots in type identifier are rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"a..b\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "digit_leading_ident"
+    description: "Type identifier segment starting with a digit is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"1type\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "digit_leading_segment"
+    description: "Qualified type identifier with digit-leading segment is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"foo.1bar\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "hyphen_in_ident"
+    description: "Hyphen inside type identifier is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"int-type\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "empty_type_param"
+    description: "Empty type parameter name after tilde is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"list<~>\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "digit_leading_type_param"
+    description: "Type parameter name starting with a digit is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"list<~1>\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "space_after_tilde"
+    description: "Whitespace between tilde and type parameter name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"list<~ T>\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "space_in_type_param"
+    description: "Whitespace inside type parameter name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: \"list<~a b>\"\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_trailing_space_in_type_param"
+    description: "Escaped trailing space in type parameter name is rejected."
+    env_yaml:
+      "variables:\n"
+      "  - name: x\n"
+      "    type: 'list<~abc\\ >'\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_backslash_in_receiver"
+    description: "Backslash in overload receiver type name is rejected."
+    env_yaml:
+      "functions:\n"
+      "  - name: c\n"
+      "    overloads:\n"
+      "      - id: invalid_recv\n"
+      "        signature: 'a\\b.c()'\n"
+      "        return: bool\n"
+    output {
+      errors {
+        error: "Invalid type signature"
+      }
+    }
+  }
+
+  tests {
+    name: "spaces_around_member_dot"
+    description: "Whitespace around the member dot in overload signature is rejected."
+    env_yaml:
+      "functions:\n"
+      "  - name: my_fn\n"
+      "    overloads:\n"
+      "      - id: invalid_member_dot\n"
+      "        signature: \"string . my_fn(string)\"\n"
+      "        return: bool\n"
+    output {
+      errors {
+        error: "Invalid function signature"
+      }
+    }
+  }
+
+  tests {
+    name: "space_in_function_name"
+    description: "Whitespace inside function name in overload signature is rejected."
+    env_yaml:
+      "functions:\n"
+      "  - name: hello_world\n"
+      "    overloads:\n"
+      "      - id: invalid_func_space\n"
+      "        signature: \"hello world()\"\n"
+      "        return: bool\n"
+    output {
+      errors {
+        error: "Invalid function signature"
+      }
+    }
+  }
+
+  tests {
+    name: "escaped_trailing_space_in_function_name"
+    description: "Escaped trailing space in function name in overload signature is rejected."
+    env_yaml:
+      "functions:\n"
+      "  - name: hello\n"
+      "    overloads:\n"
+      "      - id: invalid_escaped_space\n"
+      "        signature: 'hello\\ ()'\n"
+      "        return: bool\n"
+    output {
+      errors {
+        error: "Invalid function signature"
+      }
+    }
+  }
 }
