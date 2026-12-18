@@ -2700,6 +2700,36 @@ section {
     expr: "{'a': -0.0} in [{'a': 0.0}]"
     value: { bool_value: true }
   }
+  test {
+    name: "bytes_not_in_mixed_scalar_list"
+    expr: "b'x' in [1, 'a']"
+    value: { bool_value: false }
+  }
+  test {
+    name: "list_not_in_mixed_scalar_list"
+    expr: "[1] in [1, 'a']"
+    value: { bool_value: false }
+  }
+  test {
+    name: "map_not_in_mixed_scalar_list"
+    expr: "{'a': 1} in [1, 'a']"
+    value: { bool_value: false }
+  }
+  test {
+    name: "bytes_in_mixed_type_list"
+    expr: "b'x' in [1, 'a', b'x']"
+    value: { bool_value: true }
+  }
+  test {
+    name: "list_in_mixed_type_list"
+    expr: "[1] in [1, 'a', [1]]"
+    value: { bool_value: true }
+  }
+  test {
+    name: "map_in_mixed_type_list"
+    expr: "{'a': 1} in [1, 'a', {'a': 1}]"
+    value: { bool_value: true }
+  }
 }
 section {
   name: "in_map_literal"
@@ -2744,6 +2774,39 @@ section {
     name: "neg_zero_in_map_uint_key"
     expr: "dyn(-0.0) in {0u: 'a', 1: 'b'}"
     value: { bool_value: true }
+  }
+  test {
+    name: "bytes_not_in_constant_map"
+    expr: "b'x' in {1: 'a', 'k': 'b'}"
+    value: { bool_value: false }
+  }
+  test {
+    name: "list_not_in_constant_map"
+    expr: "[1] in {1: 'a', 'k': 'b'}"
+    value: { bool_value: false }
+  }
+  test {
+    name: "map_not_in_constant_map"
+    expr: "{'a': 1} in {1: 'a', 'k': 'b'}"
+    value: { bool_value: false }
+  }
+  test {
+    name: "bytes_not_in_map_unchecked"
+    expr: "b'x' in {1: 'a', 2: 'b'}"
+    disable_check: true
+    value: { bool_value: false }
+  }
+  test {
+    name: "list_not_in_map_unchecked"
+    expr: "[1] in {1: 'a', 2: 'b'}"
+    disable_check: true
+    value: { bool_value: false }
+  }
+  test {
+    name: "map_not_in_map_unchecked"
+    expr: "{'a': 1} in {1: 'a', 2: 'b'}"
+    disable_check: true
+    value: { bool_value: false }
   }
 }
 section {
@@ -3071,6 +3134,60 @@ section {
             entries {
               key: { string_value: "a" }
               value: { double_value: nan }
+            }
+          }
+        }
+      }
+    }
+  }
+  test {
+    name: "bytes_not_in_constant_list"
+    expr: "x in [1, 2, 3]"
+    value: { bool_value: false }
+    type_env: {
+      name: "x"
+      ident: { type: { dyn {} } }
+    }
+    bindings: {
+      key: "x"
+      value: { value: { bytes_value: "x" } }
+    }
+  }
+  test {
+    name: "list_not_in_constant_list"
+    expr: "x in [1, 2, 3]"
+    value: { bool_value: false }
+    type_env: {
+      name: "x"
+      ident: { type: { dyn {} } }
+    }
+    bindings: {
+      key: "x"
+      value: {
+        value: {
+          list_value {
+            values: { int64_value: 1 }
+          }
+        }
+      }
+    }
+  }
+  test {
+    name: "map_not_in_constant_list"
+    expr: "x in [1, 2, 3]"
+    value: { bool_value: false }
+    type_env: {
+      name: "x"
+      ident: { type: { dyn {} } }
+    }
+    bindings: {
+      key: "x"
+      value: {
+        value: {
+          map_value {
+            entries {
+              key: { string_value: "a" }
+              value: { int64_value: 1 }
             }
           }
         }

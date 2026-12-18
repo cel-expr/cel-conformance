@@ -637,6 +637,57 @@ section {
     ## Current behavior:
     ## value: { int64_value: 1 }
   }
+  test {
+    name: "map_key_bytes"
+    description: "map should not support bytes as the key."
+    expr: "{dyn(b'x'): 1}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_key_list"
+    description: "map should not support list as the key."
+    expr: "{dyn([1]): 1}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_key_map"
+    description: "map should not support map as the key."
+    expr: "{dyn({'a': 1}): 1}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_key_bytes_unchecked"
+    description: "map should not support bytes as the key."
+    expr: "{b'x': 1}"
+    disable_check: true  # need to make it fail in the evaluation phase
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_key_list_unchecked"
+    description: "map should not support list as the key."
+    expr: "{[1]: 1}"
+    disable_check: true  # need to make it fail in the evaluation phase
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_key_map_unchecked"
+    description: "map should not support map as the key."
+    expr: "{{'a': 1}: 1}"
+    disable_check: true  # need to make it fail in the evaluation phase
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
 }
 section {
   name: "in"
