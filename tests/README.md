@@ -17,3 +17,12 @@ implementations may be found in the following locations:
 Each CEL implementation should also have its own unit tests and benchmarks
 for testing subcomponents, its API, and other implementation-dependent
 features.
+
+## Support Policy
+
+CEL conformance tests are maintained as a synchronous contract for the official
+`cel-expr` runtimes (`cel-go`, `cel-cpp`, `cel-java`, `cel-python`). External or
+custom CEL evaluators are encouraged to pin tagged releases or opt into specific
+test suites rather than tracking `main` synchronously, as new or clarified
+conformance tests may be added without maintaining skiplists for third-party
+implementations.
