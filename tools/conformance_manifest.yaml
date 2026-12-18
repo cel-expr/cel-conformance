@@ -88,6 +88,7 @@ columns:
       - regex_ext.textproto
       - sets_ext.textproto
     absent_sections:
+      - macros2/transformMapEntry
       - type_deductions/type_parameters_in_type_type
       - type_deductions/empty_range_nested_comprehensions
       - type_deductions/type_decay
@@ -100,10 +101,13 @@ columns:
       - comparisons/bound/bound_list_nan_ne_self_true
       - comparisons/bound/bound_map_nan_eq_self_false
       - comparisons/bound/bound_map_nan_ne_self_true
+      - comparisons/bound/bytes_not_in_constant_list
       - comparisons/bound/double_nan_eq_self_false
       - comparisons/bound/double_nan_ne_self_true
+      - comparisons/bound/list_not_in_constant_list
       - comparisons/bound/list_of_bound_nan_eq_false
       - comparisons/bound/list_of_bound_nan_ne_true
+      - comparisons/bound/map_not_in_constant_list
       - comparisons/eq_literal/eq_double_neg_zero
       - comparisons/eq_literal/eq_double_neg_zero_int
       - comparisons/eq_literal/eq_double_neg_zero_uint
@@ -153,7 +157,13 @@ columns:
       - comparisons/gte_literal/not_gte_dyn_double_nan_uint
       - comparisons/gte_literal/not_gte_dyn_int_double_nan
       - comparisons/gte_literal/not_gte_dyn_uint_double_nan
+      - comparisons/in_list_literal/bytes_in_mixed_type_list
+      - comparisons/in_list_literal/bytes_not_in_mixed_scalar_list
       - comparisons/in_list_literal/int_zero_in_list_neg_zero
+      - comparisons/in_list_literal/list_in_mixed_type_list
+      - comparisons/in_list_literal/list_not_in_mixed_scalar_list
+      - comparisons/in_list_literal/map_in_mixed_type_list
+      - comparisons/in_list_literal/map_not_in_mixed_scalar_list
       - comparisons/in_list_literal/nan_not_in_list
       - comparisons/in_list_literal/neg_zero_in_list_double
       - comparisons/in_list_literal/neg_zero_in_list_int
@@ -163,6 +173,12 @@ columns:
       - comparisons/in_list_literal/nested_map_nan_not_in_list
       - comparisons/in_list_literal/nested_map_neg_zero_in_list
       - comparisons/in_list_literal/uint_zero_in_list_neg_zero
+      - comparisons/in_map_literal/bytes_not_in_constant_map
+      - comparisons/in_map_literal/bytes_not_in_map_unchecked
+      - comparisons/in_map_literal/list_not_in_constant_map
+      - comparisons/in_map_literal/list_not_in_map_unchecked
+      - comparisons/in_map_literal/map_not_in_constant_map
+      - comparisons/in_map_literal/map_not_in_map_unchecked
       - comparisons/in_map_literal/nan_not_in_map
       - comparisons/in_map_literal/neg_zero_in_map_int_key
       - comparisons/in_map_literal/neg_zero_in_map_uint_key
@@ -214,6 +230,12 @@ columns:
       - comparisons/ne_literal/not_ne_nested_list_mixed_type_neg_zero
       - comparisons/ne_literal/not_ne_nested_map_list_neg_zero
       - comparisons/ne_literal/not_ne_uint_double_neg_zero
+      - fields/qualified_identifier_resolution/map_key_bytes
+      - fields/qualified_identifier_resolution/map_key_bytes_unchecked
+      - fields/qualified_identifier_resolution/map_key_list
+      - fields/qualified_identifier_resolution/map_key_list_unchecked
+      - fields/qualified_identifier_resolution/map_key_map
+      - fields/qualified_identifier_resolution/map_key_map_unchecked
       - optionals/optionals/dyn_optional_nested_optflatmap_or_value
       - optionals/optionals/dyn_optional_nested_or_value_index
       - optionals/optionals/dyn_optional_none_optmap_or_value
@@ -229,6 +251,12 @@ columns:
       - optionals/optionals/list_optional_none_optindex
       - optionals/optionals/list_optional_of_optindex
       - optionals/optionals/map_optional_entry_nested_none
+      - optionals/optionals/map_optional_invalid_key_bytes
+      - optionals/optionals/map_optional_invalid_key_list
+      - optionals/optionals/map_optional_invalid_key_map
+      - optionals/optionals/map_optional_none_invalid_key_bytes
+      - optionals/optionals/map_optional_none_invalid_key_list
+      - optionals/optionals/map_optional_none_invalid_key_map
       - optionals/optionals/map_optional_none_optindex
       - optionals/optionals/map_optional_none_optselect
       - optionals/optionals/map_optional_none_select
@@ -328,6 +356,7 @@ columns:
     absent_suites:
       - regex_ext.textproto
     absent_sections:
+      - macros2/transformMapEntry
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
     # Tests added after 6dccde4: PRs #536, #537, #538.
@@ -385,6 +414,7 @@ columns:
     absent_suites:
       - regex_ext.textproto
     absent_sections:
+      - macros2/transformMapEntry
       - type_deductions/dyn_type_parameter_unification
       - type_deductions/any
     # Tests added after 6dccde4: PRs #536, #537, #538.
@@ -453,6 +483,7 @@ columns:
       - regex_ext.textproto
       - sets_ext.textproto
     absent_sections:
+      - macros2/transformMapEntry
       - type_deductions/type_parameters_in_type_type
       - type_deductions/empty_range_nested_comprehensions
       - type_deductions/type_decay
