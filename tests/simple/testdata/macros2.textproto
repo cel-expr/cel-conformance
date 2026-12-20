@@ -356,3 +356,40 @@ section {
     }
   }
 }
+section {
+  name: "transformMapEntry"
+  description: "Tests for transformMapEntry() macro."
+  test {
+    name: "list_one"
+    expr: "['foo'].transformMapEntry(i, v, {v: i})"
+    value: {
+      map_value: {
+        entries: {
+          key: { string_value: "foo" }
+          value: { int64_value: 0 }
+        }
+      }
+    }
+  }
+  test {
+    name: "invalid_key_bytes"
+    expr: "[b'x'].transformMapEntry(i, v, {dyn(v): 1})"
+    eval_error {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "invalid_key_list"
+    expr: "[[1]].transformMapEntry(i, v, {dyn(v): 1})"
+    eval_error {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "invalid_key_map"
+    expr: "[{'a': 1}].transformMapEntry(i, v, {dyn(v): 1})"
+    eval_error {
+      errors: { message: "unsupported key type" }
+    }
+  }
+}
