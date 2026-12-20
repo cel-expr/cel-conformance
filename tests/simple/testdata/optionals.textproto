@@ -658,4 +658,46 @@ section: {
     expr: "dyn(optional.of(optional.of(1))).optFlatMap(v, v).orValue('1')"
     value: { int64_value: 1 }
   }
+  test {
+    name: "map_optional_invalid_key_bytes"
+    expr: "{?dyn(b'x'): optional.of(1)}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_optional_invalid_key_list"
+    expr: "{?dyn([1]): optional.of(1)}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_optional_invalid_key_map"
+    expr: "{?dyn({'a': 1}): optional.of(1)}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_optional_none_invalid_key_bytes"
+    expr: "{?dyn(b'x'): optional.none()}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_optional_none_invalid_key_list"
+    expr: "{?dyn([1]): optional.none()}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
+  test {
+    name: "map_optional_none_invalid_key_map"
+    expr: "{?dyn({'a': 1}): optional.none()}"
+    eval_error: {
+      errors: { message: "unsupported key type" }
+    }
+  }
 }
