@@ -213,6 +213,7 @@ class GenerateConformanceMatrixTest(unittest.TestCase):
       self.assertEqual(
           cols[0].absent_tests, ("custom/sec/t_absent", "legacy/sec2/t_old")
       )
+      self.assertEqual(cols[0].excluded_tests, ("legacy/sec2/t_old",))
 
       notes_path = os.path.join(tmpdir, "notes.yaml")
       with open(notes_path, "w", encoding="utf-8") as f:
@@ -2792,6 +2793,825 @@ _SKIPS_3 = ["suite/sec/new_skip_3"]
           os.environ["BUILD_WORKING_DIRECTORY"] = orig_cwd
         else:
           os.environ.pop("BUILD_WORKING_DIRECTORY", None)
+
+  def test_parse_junit_xml_go_cpp_and_java_formats(self):
+    xml_content = textwrap.dedent("""\
+        <?xml version="1.0" encoding="UTF-8"?>
+        <testsuites>
+          <testsuite name="go_suite">
+            <testcase name="TestConformance" classname="cel-go/conformance"/>
+            <testcase name="TestConformance/basic" classname="cel-go/conformance"/>
+            <testcase name="TestConformance/basic/self_eval" classname="cel-go/conformance"/>
+            <testcase name="TestConformance/basic/self_eval/zero_int" classname="cel-go/conformance"/>
+            <testcase name="TestConformance/basic/vars/unbound" classname="cel-go/conformance">
+              <failure message="got error&#10;details line 2">full trace</failure>
+            </testcase>
+            <testcase name="TestConformance/basic/vars/empty_fail" classname="cel-go/conformance">
+              <failure/>
+            </testcase>
+            <testcase name="TestConformance/basic/vars/skipped_case" classname="cel-go/conformance">
+              <skipped message="skipped by test"/>
+            </testcase>
+            <testcase name="TestConformance/basic/vars/skipped_body" classname="cel-go/conformance">
+              <skipped>
+                skip body line 1
+                skip body line 2
+              </skipped>
+            </testcase>
+          </testsuite>
+          <testsuite name="cpp_suite">
+            <testcase name="sec_a/cpp_pass" classname="cpp_suite"/>
+            <testcase name="sec_a/cpp_fail" classname="cpp_suite">
+              <error>
+                expected true
+                actual false
+              </error>
+            </testcase>
+            <testcase name="other_unit_test" classname="unit_cls"/>
+          </testsuite>
+          <testsuite name="java_suite">
+            <testcase name="math/arith/java_pass" classname="dev.cel.ConformanceTest"/>
+            <testcase name="math/arith/java_fail" classname="dev.cel.ConformanceTest">
+              <failure message="mismatch"/>
+            </testcase>
+            <testcase name="math/arith/java_skip" classname="dev.cel.ConformanceTest">
+              <skipped/>
+            </testcase>
+          </testsuite>
+        </testsuites>
+        """)
+    with tempfile.TemporaryDirectory() as tmpdir:
+      xml_path = os.path.join(tmpdir, "test.xml")
+      with open(xml_path, "w", encoding="utf-8") as f:
+        f.write(xml_content)
+      parsed = gcm.parse_junit_xml(xml_path)
+
+    self.assertEqual(
+        parsed,
+        {
+            "basic/self_eval/zero_int": ("pass", ""),
+            "basic/vars/unbound": ("fail", "got error"),
+            "basic/vars/empty_fail": ("fail", ""),
+            "basic/vars/skipped_case": ("skipped", "skipped by test"),
+            "basic/vars/skipped_body": ("skipped", "skip body line 1"),
+            "cpp_suite/sec_a/cpp_pass": ("pass", ""),
+            "cpp_suite/sec_a/cpp_fail": ("fail", "expected true"),
+            "math/arith/java_pass": ("pass", ""),
+            "math/arith/java_fail": ("fail", "mismatch"),
+            "math/arith/java_skip": ("skipped", ""),
+        },
+    )
+
+  def test_extract_spec_commit_git_override_and_bcr_dep(self):
+    with tempfile.TemporaryDirectory() as tmpdir:
+      both_overrides = os.path.join(tmpdir, "MODULE_both.bazel")
+      with open(both_overrides, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            ext = use_extension("@rules_go//go:extensions.bzl", "go_sdk")
+            ext.download(version = "1.24.0")
+            bazel_dep(
+                name = "cel-spec",
+                version = "0.25.3",
+                dev_dependency = True,
+            )
+            git_override(
+                module_name = "cel-spec",
+                remote = "https://github.com/cel-expr/cel-spec.git",
+                commit = "6dccde41234567890",
+            )
+            git_override(
+                module_name = "cel-conformance",
+                remote = "https://github.com/cel-expr/cel-conformance.git",
+                commit = "abcdef1234567890",
+            )
+            """))
+      self.assertEqual(gcm.extract_spec_commit(both_overrides), "abcdef1")
+
+      spec_override = os.path.join(tmpdir, "MODULE_spec_git.bazel")
+      with open(spec_override, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            bazel_dep(name = "cel-spec", version = "0.25.3")
+            git_override(
+                module_name = "cel-spec",
+                commit = "6dccde499999",
+            )
+            """))
+      self.assertEqual(gcm.extract_spec_commit(spec_override), "6dccde4")
+
+      bcr_dep = os.path.join(tmpdir, "MODULE_bcr.bazel")
+      with open(bcr_dep, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            bazel_dep(name = "cel-spec", version = "0.25.3")
+            bazel_dep(name = "cel-conformance", version = "v0.1.0")
+            """))
+      self.assertEqual(gcm.extract_spec_commit(bcr_dep), "v0.1.0")
+
+      bcr_spec_only = os.path.join(tmpdir, "MODULE_spec_bcr.bazel")
+      with open(bcr_spec_only, "w", encoding="utf-8") as f:
+        f.write('bazel_dep(name = "cel-spec", version = "0.25.3")\n')
+      self.assertEqual(gcm.extract_spec_commit(bcr_spec_only), "v0.25.3")
+
+      empty_mod = os.path.join(tmpdir, "MODULE_empty.bazel")
+      with open(empty_mod, "w", encoding="utf-8") as f:
+        f.write('module(name = "cel-go", version = "0.33.2")\n')
+      self.assertEqual(gcm.extract_spec_commit(empty_mod), "HEAD")
+
+  def test_build_report_from_junit_xml_option_a_whitespace_and_exclusions(
+      self,
+  ):
+    with tempfile.TemporaryDirectory() as tmpdir:
+      testdata_dir = os.path.join(tmpdir, "testdata")
+      os.makedirs(testdata_dir)
+      with open(
+          os.path.join(testdata_dir, "string_ext.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "string_ext"
+            section {
+              name: "format"
+              test { name: "mid-string substitution" expr: "1" value { int64_value: 1 } }
+              test { name: "skipped_but_passes" expr: "2" value { int64_value: 2 } }
+              test { name: "skipped_and_fails" expr: "3" value { int64_value: 3 } }
+              test { name: "skipped_not_in_xml" expr: "7" value { int64_value: 7 } }
+              test { name: "unskipped_fail" expr: "4" value { int64_value: 4 } }
+              test { name: "unrun_t" expr: "8" value { int64_value: 8 } }
+              test { name: "excluded_t" expr: "5" value { int64_value: 5 } }
+            }
+            section {
+              name: "all_excluded_tests_sec"
+              test { name: "only_excluded_t" expr: "9" value { int64_value: 9 } }
+            }
+            section {
+              name: "excluded_sec"
+              test { name: "ignored" expr: "6" value { int64_value: 6 } }
+            }
+            """))
+      with open(
+          os.path.join(testdata_dir, "excluded_suite.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "excluded_suite"
+            section {
+              name: "only_sec"
+              test { name: "t1" expr: "1" value { int64_value: 1 } }
+            }
+            """))
+      with open(
+          os.path.join(testdata_dir, "network_ext.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "network_ext"
+            section {
+              name: "ip"
+              test { name: "parse_ip" expr: "1" value { int64_value: 1 } }
+            }
+            """))
+
+      build_path = os.path.join(tmpdir, "BUILD.bazel")
+      with open(build_path, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            _ALL_TESTS = [
+                "@cel-spec//tests/simple:testdata/string_ext.textproto",
+            ]
+            _TESTS_TO_SKIP = [
+                "  ",
+                "string_ext/excluded_sec",
+                "string_ext/format/skipped_but_passes,future_absent_test",
+                "string_ext/format/skipped_and_fails,skipped_not_in_xml",
+                "future_suite/sec/future_test",
+            ]
+            """))
+
+      mod_path = os.path.join(tmpdir, "MODULE.bazel")
+      with open(mod_path, "w", encoding="utf-8") as f:
+        f.write('bazel_dep(name = "cel-spec", version = "0.25.3")\n')
+
+      xml_path = os.path.join(tmpdir, "test.xml")
+      with open(xml_path, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            <testsuites>
+              <testsuite name="go">
+                <testcase name="TestConformance/string_ext/format/mid-string_substitution"/>
+                <testcase name="TestConformance/string_ext/format/skipped_but_passes"/>
+                <testcase name="TestConformance/string_ext/format/skipped_and_fails">
+                  <failure message="known issue"/>
+                </testcase>
+                <testcase name="TestConformance/string_ext/format/unskipped_fail">
+                  <failure message="unexpected failure&#10;stacktrace"/>
+                </testcase>
+                <testcase name="TestConformance/network_ext/ip/parse_ip">
+                  <failure message="disabled suite failure"/>
+                </testcase>
+              </testsuite>
+            </testsuites>
+            """))
+
+      manifest_path = os.path.join(tmpdir, "manifest.yaml")
+      with open(manifest_path, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            excluded_sections:
+              - string_ext/excluded_sec
+              - excluded_suite/only_sec
+            excluded_tests:
+              - string_ext/format/excluded_t
+              - string_ext/all_excluded_tests_sec/only_excluded_t
+            columns:
+              - id: go
+                runtime: go
+                config: default
+                label: "Go"
+                build_skip_var: "_TESTS_TO_SKIP"
+                build_tests_var: "_ALL_TESTS"
+                runtime_version: "v0.32.0"
+            """))
+
+      report_out = os.path.join(tmpdir, "out", "report_go.json")
+      rc = gcm.main([
+          "--manifest",
+          manifest_path,
+          "--junit_xml",
+          xml_path,
+          "--report_col",
+          "go",
+          "--runtime_build",
+          build_path,
+          "--runtime_module",
+          mod_path,
+          "--runtime_version",
+          "v0.33.2",
+          "--testdata_dir",
+          testdata_dir,
+          "--report_out",
+          report_out,
+      ])
+      self.assertEqual(rc, 0)
+      with open(report_out, "r", encoding="utf-8") as f:
+        rep_dict = json.load(f)
+      rep = gcm.report_from_dict(rep_dict)
+
+      self.assertEqual(rep.runtime, "go")
+      self.assertEqual(rep.config, "default")
+      self.assertEqual(rep.runtime_version, "v0.33.2")
+      self.assertEqual(rep.spec_commit, "v0.25.3")
+      self.assertEqual(
+          rep.configured_skips,
+          (
+              "string_ext/format/skipped_but_passes",
+              "string_ext/format/skipped_and_fails,skipped_not_in_xml",
+          ),
+      )
+
+      self.assertIsNone(rep.get_suite("excluded_suite"))
+      net_suite = rep.get_suite("network_ext")
+      self.assertIsNotNone(net_suite)
+      assert net_suite is not None
+      self.assertFalse(net_suite.enabled)
+      net_sec = net_suite.get_section("ip")
+      self.assertIsNotNone(net_sec)
+      assert net_sec is not None
+      self.assertEqual(net_sec.tests[0].status, "not_enabled")
+      self.assertEqual(
+          gcm.resolve_section_cell(rep, "network_ext", "ip").rendered,
+          "⬜",
+      )
+
+      str_suite = rep.get_suite("string_ext")
+      self.assertIsNotNone(str_suite)
+      assert str_suite is not None
+      self.assertTrue(str_suite.enabled)
+      self.assertIsNone(str_suite.get_section("excluded_sec"))
+      self.assertIsNone(str_suite.get_section("all_excluded_tests_sec"))
+      fmt_sec = str_suite.get_section("format")
+      self.assertIsNotNone(fmt_sec)
+      assert fmt_sec is not None
+      by_name = {t.name: t for t in fmt_sec.tests}
+      self.assertNotIn("excluded_t", by_name)
+      self.assertEqual(by_name["mid-string substitution"].status, "pass")
+      self.assertEqual(by_name["skipped_but_passes"].status, "skipped")
+      self.assertEqual(by_name["skipped_but_passes"].observed, "pass")
+      self.assertEqual(by_name["skipped_and_fails"].status, "skipped")
+      self.assertEqual(by_name["skipped_and_fails"].observed, "fail")
+      self.assertEqual(by_name["skipped_and_fails"].reason, "known issue")
+      self.assertEqual(by_name["skipped_not_in_xml"].status, "skipped")
+      self.assertEqual(by_name["skipped_not_in_xml"].observed, "")
+      self.assertEqual(by_name["skipped_not_in_xml"].reason, "")
+      self.assertEqual(by_name["unskipped_fail"].status, "fail")
+      self.assertEqual(by_name["unskipped_fail"].reason, "unexpected failure")
+      self.assertEqual(by_name["unrun_t"].status, "not_run")
+
+      # Match column by "runtime/config", override --spec_commit, and fall back
+      # to manifest runtime_version when --runtime_version is omitted.
+      fallback_out = os.path.join(tmpdir, "out", "report_go_fallback.json")
+      rc_fallback = gcm.main([
+          "--manifest",
+          manifest_path,
+          "--junit_xml",
+          xml_path,
+          "--report_col",
+          "go/default",
+          "--runtime_build",
+          build_path,
+          "--spec_commit",
+          "deadbeef",
+          "--testdata_dir",
+          testdata_dir,
+          "--report_out",
+          fallback_out,
+      ])
+      self.assertEqual(rc_fallback, 0)
+      with open(fallback_out, "r", encoding="utf-8") as f:
+        rep_fallback = gcm.report_from_dict(json.load(f))
+      self.assertEqual(rep_fallback.runtime_version, "v0.32.0")
+      self.assertEqual(rep_fallback.spec_commit, "deadbeef")
+
+      # Column without build_tests_var / build_skip_var falls back to manifest
+      # disabled_suites and configured_skips.
+      manifest_only_col = gcm.ManifestColumn(
+          id="go_manifest",
+          runtime="go",
+          config="default",
+          label="Go",
+          disabled_suites=("network_ext.textproto",),
+          configured_skips=("string_ext/format/skipped_and_fails",),
+          excluded_sections=(
+              "string_ext/excluded_sec",
+              "excluded_suite/only_sec",
+          ),
+          excluded_tests=(
+              "string_ext/format/excluded_t",
+              "string_ext/all_excluded_tests_sec/only_excluded_t",
+          ),
+      )
+      manifest_only_rep = gcm.build_report_from_junit_xml(
+          column=manifest_only_col,
+          junit_xml_paths=[xml_path],
+          runtime_build_path="",
+          testdata_dir=testdata_dir,
+      )
+      self.assertEqual(
+          manifest_only_rep.configured_skips,
+          ("string_ext/format/skipped_and_fails",),
+      )
+      self.assertFalse(manifest_only_rep.get_suite("network_ext").enabled)
+      self.assertTrue(manifest_only_rep.get_suite("string_ext").enabled)
+
+      # Missing required flags (even with a valid --report_col) fails with the
+      # required-args error rather than falling through.
+      with contextlib.redirect_stderr(io.StringIO()) as err_buf:
+        bad_rc = gcm.main([
+            "--manifest",
+            manifest_path,
+            "--junit_xml",
+            xml_path,
+            "--report_col",
+            "go",
+        ])
+      self.assertEqual(bad_rc, 1)
+      self.assertIn("are required with --junit_xml", err_buf.getvalue())
+
+      # Unknown --report_col fails cleanly.
+      with contextlib.redirect_stderr(io.StringIO()) as err_buf:
+        unknown_rc = gcm.main([
+            "--manifest",
+            manifest_path,
+            "--junit_xml",
+            xml_path,
+            "--report_col",
+            "unknown_col",
+            "--runtime_build",
+            build_path,
+            "--testdata_dir",
+            testdata_dir,
+            "--report_out",
+            fallback_out,
+        ])
+      self.assertEqual(unknown_rc, 1)
+      self.assertIn("Unknown --report_col", err_buf.getvalue())
+
+  def test_sync_manifest_from_reports_roundtrip_and_failure_gate(self):
+    with tempfile.TemporaryDirectory() as tmpdir:
+      head_testdata = os.path.join(tmpdir, "head_testdata")
+      os.makedirs(head_testdata)
+      with open(
+          os.path.join(head_testdata, "basic.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "basic"
+            section {
+              name: "ops"
+              test { name: "pass_t" expr: "1" value { int64_value: 1 } }
+              test { name: "skip_t" expr: "2" value { int64_value: 2 } }
+              test { name: "head_only_t" expr: "3" value { int64_value: 3 } }
+              test { name: "excluded_head_t" expr: "4" value { int64_value: 4 } }
+            }
+            section {
+              name: "head_only_sec"
+              test { name: "s_t" expr: "5" value { int64_value: 5 } }
+            }
+            section {
+              name: "excluded_head_sec"
+              test { name: "ex_t" expr: "6" value { int64_value: 6 } }
+            }
+            """))
+      with open(
+          os.path.join(head_testdata, "network_ext.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "network_ext"
+            section {
+              name: "ip"
+              test { name: "parse_ip" expr: "1" value { int64_value: 1 } }
+            }
+            """))
+      with open(
+          os.path.join(head_testdata, "sets_ext.textproto"),
+          "w",
+          encoding="utf-8",
+      ) as f:
+        f.write(textwrap.dedent("""\
+            name: "sets_ext"
+            section {
+              name: "contains"
+              test { name: "basic_set" expr: "1" value { int64_value: 1 } }
+            }
+            """))
+
+      manifest_path = os.path.join(tmpdir, "manifest.yaml")
+      with open(manifest_path, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            # Top-level manifest comment
+            excluded_sections:
+              - basic/excluded_head_sec
+            excluded_tests:
+              - basic/ops/excluded_head_t
+
+            columns:
+              - id: go
+                runtime: go
+                config: default
+                label: "Go"
+                build_file: "cel-go/conformance/BUILD.bazel"
+                build_skip_var: "_TESTS_TO_SKIP"
+                build_tests_var: "_ALL_TESTS"
+                ignored_disabled_suites:
+                  - basic.textproto
+                  - network_ext.textproto
+                ignored_build_skips:
+                  - "  "
+                  - string_ext/format/a,b
+                  - basic/ops/skip_t,pass_t
+                  - basic/ops/skip_t
+                runtime_version: "v0.32.0"
+                spec_commit: "v0.25.0"
+                absent_suites:
+                  - stale_suite.textproto
+            """))
+
+      notes_path = os.path.join(tmpdir, "notes.yaml")
+      with open(notes_path, "w", encoding="utf-8") as f:
+        f.write("notes: {}\n")
+
+      # Live Go report from pinned corpus: has an extra deleted_at_head suite
+      # and test, globally excluded section/test/skip, skips basic/ops/skip_t
+      # without a curated note, disables network_ext.textproto, and omits HEAD
+      # additions.
+      pin_report = gcm.ConformanceReport(
+          runtime="go",
+          config="default",
+          runtime_version="v0.33.2",
+          spec_commit="v0.25.3",
+          configured_skips=(
+              "basic/ops/skip_t",
+              "basic/ops/deleted_at_head_t",
+              "basic/ops/excluded_head_t",
+          ),
+          suites=(
+              gcm.SuiteReport(
+                  name="basic",
+                  file="basic.textproto",
+                  enabled=True,
+                  sections=(
+                      gcm.SectionReport(
+                          name="ops",
+                          tests=(
+                              gcm.TestResult(name="pass_t", status="pass"),
+                              gcm.TestResult(
+                                  name="skip_t",
+                                  status="skipped",
+                                  observed="fail",
+                                  reason="known skip",
+                              ),
+                              gcm.TestResult(
+                                  name="deleted_at_head_t", status="pass"
+                              ),
+                              gcm.TestResult(
+                                  name="excluded_head_t",
+                                  status="fail",
+                                  reason="excluded at head",
+                              ),
+                          ),
+                      ),
+                      gcm.SectionReport(
+                          name="excluded_head_sec",
+                          tests=(
+                              gcm.TestResult(
+                                  name="ex_t",
+                                  status="fail",
+                                  reason="excluded section",
+                              ),
+                          ),
+                      ),
+                  ),
+              ),
+              gcm.SuiteReport(
+                  name="deleted_suite",
+                  file="deleted_suite.textproto",
+                  enabled=True,
+                  sections=(
+                      gcm.SectionReport(
+                          name="s",
+                          tests=(gcm.TestResult(name="t", status="pass"),),
+                      ),
+                  ),
+              ),
+              gcm.SuiteReport(
+                  name="network_ext",
+                  file="network_ext.textproto",
+                  enabled=False,
+                  sections=(
+                      gcm.SectionReport(
+                          name="ip",
+                          tests=(
+                              gcm.TestResult(
+                                  name="parse_ip", status="not_enabled"
+                              ),
+                          ),
+                      ),
+                  ),
+              ),
+          ),
+      )
+
+      report_path = os.path.join(tmpdir, "report_go.json")
+      with open(report_path, "w", encoding="utf-8") as f:
+        json.dump(gcm.report_to_dict(pin_report), f)
+
+      output_md = os.path.join(tmpdir, "conformance.md")
+      rc = gcm.main([
+          "--manifest",
+          manifest_path,
+          "--notes",
+          notes_path,
+          "--reports",
+          report_path,
+          "--testdata_dir",
+          head_testdata,
+          "--sync_manifest_from_reports",
+          "--strict_manifest",
+          "--output",
+          output_md,
+      ])
+      self.assertEqual(rc, 0)
+
+      with open(manifest_path, "r", encoding="utf-8") as f:
+        synced_text = f.read()
+      self.assertIn("# Top-level manifest comment", synced_text)
+      self.assertIn('build_file: "cel-go/conformance/BUILD.bazel"', synced_text)
+      self.assertIn('label: "Go"', synced_text)
+      self.assertIn('runtime_version: "v0.33.2"', synced_text)
+      self.assertIn('spec_commit: "v0.25.3"', synced_text)
+
+      synced_cols = gcm.load_manifest(manifest_path)
+      self.assertEqual(len(synced_cols), 1)
+      col = synced_cols[0]
+      self.assertEqual(col.runtime_version, "v0.33.2")
+      self.assertEqual(col.spec_commit, "v0.25.3")
+      self.assertEqual(col.disabled_suites, ("network_ext.textproto",))
+      self.assertEqual(col.absent_suites, ("sets_ext.textproto",))
+      self.assertEqual(
+          col.absent_sections,
+          ("basic/head_only_sec", "basic/excluded_head_sec"),
+      )
+      self.assertEqual(
+          col.absent_tests,
+          ("basic/ops/head_only_t", "basic/ops/excluded_head_t"),
+      )
+      self.assertEqual(col.configured_skips, ("basic/ops/skip_t",))
+      self.assertEqual(col.ignored_disabled_suites, ("basic.textproto",))
+      self.assertEqual(
+          col.ignored_build_skips,
+          ("string_ext/format/a,b", "basic/ops/pass_t"),
+      )
+
+      with open(output_md, "r", encoding="utf-8") as f:
+        synced_md = f.read()
+      self.assertNotIn("excluded_head_sec", synced_md)
+      self.assertIn("⚠️ 1/2", synced_md)
+
+      stage1_rc = gcm.main([
+          "--manifest",
+          manifest_path,
+          "--notes",
+          notes_path,
+          "--testdata_dir",
+          head_testdata,
+          "--strict_manifest",
+          "--check_consistency",
+          output_md,
+      ])
+      self.assertEqual(stage1_rc, 0)
+
+      # Inject an unskipped failure in basic/ops and confirm baseline regression
+      # gate detects the failure and exits 1 while rendering ❌.
+      failing_report = gcm.ConformanceReport(
+          runtime="go",
+          config="default",
+          runtime_version="v0.33.2",
+          spec_commit="v0.25.3",
+          configured_skips=("basic/ops/skip_t",),
+          suites=(
+              gcm.SuiteReport(
+                  name="basic",
+                  file="basic.textproto",
+                  enabled=True,
+                  sections=(
+                      gcm.SectionReport(
+                          name="ops",
+                          tests=(
+                              gcm.TestResult(
+                                  name="pass_t",
+                                  status="fail",
+                                  reason="regressed",
+                              ),
+                              gcm.TestResult(
+                                  name="skip_t",
+                                  status="skipped",
+                                  observed="fail",
+                              ),
+                          ),
+                      ),
+                  ),
+              ),
+              gcm.SuiteReport(
+                  name="network_ext",
+                  file="network_ext.textproto",
+                  enabled=False,
+                  sections=(
+                      gcm.SectionReport(
+                          name="ip",
+                          tests=(
+                              gcm.TestResult(
+                                  name="parse_ip", status="not_enabled"
+                              ),
+                          ),
+                      ),
+                  ),
+              ),
+          ),
+      )
+      fail_report_path = os.path.join(tmpdir, "report_go_fail.json")
+      with open(fail_report_path, "w", encoding="utf-8") as f:
+        json.dump(gcm.report_to_dict(failing_report), f)
+
+      fail_out_md = os.path.join(tmpdir, "fail_conformance.md")
+      with contextlib.redirect_stderr(io.StringIO()) as err_buf:
+        fail_rc = gcm.main([
+            "--manifest",
+            manifest_path,
+            "--notes",
+            notes_path,
+            "--reports",
+            fail_report_path,
+            "--testdata_dir",
+            head_testdata,
+            "--sync_manifest_from_reports",
+            "--strict_manifest",
+            "--baseline_markdown",
+            output_md,
+            "--output",
+            fail_out_md,
+        ])
+      self.assertEqual(fail_rc, 1)
+      self.assertIn("Regression in 'basic/ops'", err_buf.getvalue())
+      with open(fail_out_md, "r", encoding="utf-8") as f:
+        self.assertIn("❌ 0/2", f.read())
+
+      with contextlib.redirect_stderr(io.StringIO()) as err_buf:
+        missing_args_rc = gcm.main([
+            "--manifest",
+            manifest_path,
+            "--notes",
+            notes_path,
+            "--reports",
+            report_path,
+            "--sync_manifest_from_reports",
+        ])
+      self.assertEqual(missing_args_rc, 1)
+      self.assertIn(
+          "--sync_manifest_from_reports requires both --reports and"
+          " --testdata_dir",
+          err_buf.getvalue(),
+      )
+
+  def test_sync_manifest_from_reports_preserves_multiline_header_and_extra_keys(
+      self,
+  ):
+    with tempfile.TemporaryDirectory() as tmpdir:
+      manifest_path = os.path.join(tmpdir, "manifest.yaml")
+      with open(manifest_path, "w", encoding="utf-8") as f:
+        f.write(textwrap.dedent("""\
+            # Header line 1
+            # Header line 2
+
+            columns:
+              # Inline column comment
+              - id: go
+                runtime: go
+                config: default
+                label: "Go"
+                runtime_version: "v0.32.0"
+                spec_commit: "v0.25.0"
+                custom_scalar: "keep_me"
+                custom_list:
+                  - item_a
+                  - item_b
+                empty_extra: ""
+                none_extra: null
+                empty_list_extra: []
+              - id: cpp
+                runtime: cpp
+                config: modern
+                label: "C++ (Modern)"
+                runtime_version: "v0.17.0"
+                spec_commit: "6dccde4"
+            """))
+
+      corpus: list[gcm.SuiteCorpus] = [
+          ("basic", "basic.textproto", [("ops", ["pass_t"])]),
+      ]
+      report = gcm.ConformanceReport(
+          runtime="go",
+          config="default",
+          runtime_version="v0.33.2",
+          spec_commit="v0.25.3",
+          configured_skips=(),
+          suites=(
+              gcm.SuiteReport(
+                  name="basic",
+                  file="basic.textproto",
+                  enabled=True,
+                  sections=(
+                      gcm.SectionReport(
+                          name="ops",
+                          tests=(gcm.TestResult(name="pass_t", status="pass"),),
+                      ),
+                  ),
+              ),
+          ),
+      )
+
+      changed = gcm.sync_manifest_from_reports(
+          manifest_path, {("go", "default"): report}, corpus
+      )
+      self.assertTrue(changed)
+
+      with open(manifest_path, "r", encoding="utf-8") as f:
+        synced_text = f.read()
+
+      self.assertTrue(
+          synced_text.startswith(
+              "# Header line 1\n# Header line 2\n\ncolumns:\n"
+          )
+      )
+      self.assertNotIn("# Inline column comment", synced_text)
+      self.assertEqual(synced_text.count("    runtime: go\n"), 1)
+      self.assertIn("    custom_scalar: keep_me\n", synced_text)
+      self.assertIn(
+          "    custom_list:\n      - item_a\n      - item_b\n", synced_text
+      )
+      self.assertNotIn("empty_extra", synced_text)
+      self.assertNotIn("none_extra", synced_text)
+      self.assertNotIn("empty_list_extra", synced_text)
+      # Column absent from reports is preserved untouched.
+      self.assertIn('    runtime_version: "v0.17.0"\n', synced_text)
+      self.assertIn('    spec_commit: "6dccde4"\n', synced_text)
+
+      # Re-syncing an already-synced manifest should be a no-op.
+      self.assertFalse(
+          gcm.sync_manifest_from_reports(
+              manifest_path, {("go", "default"): report}, corpus
+          )
+      )
 
 
 if __name__ == "__main__":
